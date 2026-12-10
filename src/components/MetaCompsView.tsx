@@ -1083,6 +1083,7 @@ export const MetaCompsView = React.memo(function MetaCompsView(props: MetaCompsV
           onRound={props.onChangeRound}
           onSelectComp={onSelectCompId}
           onBack={handleBackToPicker}
+          onNewMatch={() => { void props.onClearBans(); }}
           onOpenImage={props.onOpenImage}
           onTransfers={props.onJumpToTransfers}
           onCovenants={props.onJumpToPriorityCovenants}

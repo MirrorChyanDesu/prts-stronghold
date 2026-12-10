@@ -10,6 +10,7 @@ import {
   MessageSquarePlus,
   MessageSquareWarning,
   Palette,
+  RotateCcw,
   SlidersHorizontal,
   Type,
   User,
@@ -62,6 +63,7 @@ import './mobileTerminalThemes.css';
 import '../desktop/careerArchive.css';
 import { MobileHotUpdateControl, type MobileHotUpdateSummary } from './MobileHotUpdateControl';
 import { isOverlayRuntime } from './RoundSync';
+import { shouldConfirmRestart, useInlineRestartGuard } from '../shared/useInlineRestartGuard';
 
 const MatchReport = lazy(() => import('./MatchReport'));
 const MobileSecondScreen = lazy(() =>
@@ -69,6 +71,55 @@ const MobileSecondScreen = lazy(() =>
 );
 
 type LiteMobileTab = 'live' | 'waves' | 'report';
+export const MOBILE_LITE_UI_STATE_KEY = 'prts:mobile-lite-ui-state:v1';
+
+interface MobileLiteUiSnapshot {
+  tab?: LiteMobileTab;
+  reportSubTab?: 'match' | 'career';
+  cumulative?: boolean;
+  selectedRound?: number;
+  scrollByTab?: Partial<Record<LiteMobileTab, number>>;
+}
+
+function readMobileLiteUiState(): MobileLiteUiSnapshot | null {
+  const tryRead = (store: Storage | undefined): MobileLiteUiSnapshot | null => {
+    try {
+      if (!store) return null;
+      const raw = store.getItem(MOBILE_LITE_UI_STATE_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw) as Record<string, unknown>;
+      if (!obj || typeof obj !== 'object') return null;
+      const validTabs = new Set<LiteMobileTab>(['live', 'waves', 'report']);
+      const rawScroll = obj.scrollByTab && typeof obj.scrollByTab === 'object' ? (obj.scrollByTab as Record<string, unknown>) : null;
+      const scrollByTab: Partial<Record<LiteMobileTab, number>> = {};
+      if (rawScroll) {
+        for (const t of ['live', 'waves', 'report'] as const) {
+          const v = rawScroll[t];
+          if (typeof v === 'number' && Number.isFinite(v) && v >= 0) scrollByTab[t] = Math.trunc(v);
+        }
+      }
+      return {
+        tab: typeof obj.tab === 'string' && validTabs.has(obj.tab as LiteMobileTab) ? (obj.tab as LiteMobileTab) : undefined,
+        reportSubTab: obj.reportSubTab === 'career' ? 'career' : obj.reportSubTab === 'match' ? 'match' : undefined,
+        cumulative: typeof obj.cumulative === 'boolean' ? obj.cumulative : undefined,
+        selectedRound: typeof obj.selectedRound === 'number' && Number.isFinite(obj.selectedRound)
+          ? Math.max(1, Math.min(15, Math.trunc(obj.selectedRound)))
+          : undefined,
+        scrollByTab,
+      };
+    } catch {
+      return null;
+    }
+  };
+  return tryRead(typeof sessionStorage !== 'undefined' ? sessionStorage : undefined)
+    ?? tryRead(typeof localStorage !== 'undefined' ? localStorage : undefined);
+}
+
+function writeMobileLiteUiState(snapshot: MobileLiteUiSnapshot): void {
+  const serialized = JSON.stringify(snapshot);
+  try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(MOBILE_LITE_UI_STATE_KEY, serialized); } catch {}
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(MOBILE_LITE_UI_STATE_KEY, serialized); } catch {}
+}
 
 export default function TelemetryMobileApp() {
   const { capture, supported, start, stop, restart, poll: pollCapture } = useMobileCaptureSync();
@@ -102,14 +153,20 @@ export default function TelemetryMobileApp() {
     [currentCaptureMatchKey],
   );
   const lanSync = useMobileLanSync();
+  const savedLiteUiRef = useRef<MobileLiteUiSnapshot | null | undefined>(undefined);
+  if (savedLiteUiRef.current === undefined) {
+    savedLiteUiRef.current = readMobileLiteUiState();
+  }
+  const savedLiteUi = savedLiteUiRef.current;
   const overlay = new URLSearchParams(window.location.search).get('overlay') === '1';
-  const [tab, setTab] = useState<LiteMobileTab>(() => (window.PRTSCapture ? 'live' : 'report'));
-  const [reportSubTab, setReportSubTab] = useState<'match' | 'career'>('match');
+  const defaultLiteTab: LiteMobileTab = savedLiteUi?.tab ?? (window.PRTSCapture ? 'live' : 'report');
+  const [tab, setTab] = useState<LiteMobileTab>(defaultLiteTab);
+  const [reportSubTab, setReportSubTab] = useState<'match' | 'career'>(() => savedLiteUi?.reportSubTab ?? 'match');
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<LiteMobileTab>>(
-    () => new Set<LiteMobileTab>([window.PRTSCapture ? 'live' : 'report']),
+    () => new Set<LiteMobileTab>([defaultLiteTab]),
   );
-  const [cumulative, setCumulative] = useState(true);
-  const [selectedRound, setSelectedRound] = useState(1);
+  const [cumulative, setCumulative] = useState(() => savedLiteUi?.cumulative ?? true);
+  const [selectedRound, setSelectedRound] = useState(() => savedLiteUi?.selectedRound ?? 1);
   const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setThemeId), []);
   const handleSelectTheme = (next: DesktopThemeId) => setThemeId(applyDesktopTheme(next));
@@ -124,8 +181,43 @@ export default function TelemetryMobileApp() {
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [hotUpdateSummary, setHotUpdateSummary] = useState<MobileHotUpdateSummary | null>(null);
   const [hotUpdateOpenSignal, setHotUpdateOpenSignal] = useState(0);
-  const tabScrollRef = useRef<Partial<Record<LiteMobileTab, number>>>({});
+  const tabScrollRef = useRef<Partial<Record<LiteMobileTab, number>>>({
+    ...(savedLiteUi?.scrollByTab ?? {}),
+  });
   const panelRefs = useRef<Partial<Record<LiteMobileTab, HTMLElement | null>>>({});
+
+  const persistLiteUi = useCallback((override?: Partial<MobileLiteUiSnapshot>) => {
+    writeMobileLiteUiState({
+      tab,
+      reportSubTab,
+      cumulative,
+      selectedRound,
+      scrollByTab: tabScrollRef.current,
+      ...override,
+    });
+  }, [cumulative, reportSubTab, selectedRound, tab]);
+
+  useEffect(() => {
+    persistLiteUi();
+  }, [persistLiteUi]);
+
+  const handleRestartMatch = useCallback(() => {
+    window.PRTSScan?.reset?.();
+    setCumulative(true);
+    setSelectedRound(1);
+    setReportSubTab('match');
+    setSysMenuOpen(false);
+    pollCapture(true);
+  }, [pollCapture]);
+
+  const liteRestartGuard = useInlineRestartGuard({
+    needsConfirm: shouldConfirmRestart({
+      round: capture?.round ?? 0,
+      isLiveMatch: Boolean(capture?.running),
+    }),
+    confirmWindowMs: 2400,
+    onRestart: handleRestartMatch,
+  });
 
   const switchTab = useCallback((next: LiteMobileTab) => {
     setTab(next);
@@ -322,6 +414,17 @@ export default function TelemetryMobileApp() {
           <span className="mlite-brand-name">{PRODUCT_BRAND.shortName}</span>
         </div>
         <div className="mlite-topbar-actions">
+          <button
+            type="button"
+            className={`mlite-top-btn is-restart${liteRestartGuard.armed ? ' is-armed' : ''}`}
+            data-testid="mlite-topbar-restart-btn"
+            aria-label={liteRestartGuard.armed ? '再次点击确认重新开局' : '重新开局'}
+            title={liteRestartGuard.armed ? '2.4 秒内再次点击确认重新开局' : '重置当前对局视图与采集缓存'}
+            onClick={liteRestartGuard.trigger}
+          >
+            <RotateCcw size={12} />
+            <span>{liteRestartGuard.armed ? '确认重开' : '新局'}</span>
+          </button>
           {lanSync.supported && (
             <button
               type="button"
@@ -702,81 +805,94 @@ export default function TelemetryMobileApp() {
               <h2>战报仪菜单</h2>
               <button type="button" className="mlite-top-btn" aria-label="关闭菜单" onClick={() => setSysMenuOpen(false)}><X size={14} /></button>
             </div>
-            <button
-              type="button"
-              className="m-sysmenu-account"
-              onClick={() => { setSysMenuOpen(false); setAuthModalState({ open: true }); }}
-            >
-              <span className="m-sysmenu-avatar"><User size={16} /></span>
-              <span className="m-sysmenu-account-meta">
-                <strong>{plazaSession ? plazaSession.user.nickname : '登录 / 注册账号'}</strong>
-                <small>{plazaSession ? plazaSession.user.email : '登录后可提交反馈工单与附带截图/视频'}</small>
-              </span>
-            </button>
-            <div className="m-sysmenu-theme-row">
-              <span className="m-sysmenu-row-label"><Palette size={14} /><span>界面主题</span></span>
-              <div className="m-sysmenu-theme-seg" role="radiogroup" aria-label="主题切换">
-                {TERMINAL_THEMES.map((t) => {
-                  const active = themeId === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      className={active ? `is-active is-${t.id}` : undefined}
-                      title={`${t.fullTitle}：${t.subtitle}`}
-                      onClick={() => handleSelectTheme(t.id)}
-                    >
-                      <span className={`m-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
-                      <span>{t.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="m-sysmenu-theme-row m-sysmenu-font-row">
-              <span className="m-sysmenu-row-label"><Type size={14} /><span>字号大小</span></span>
-              <div className="m-sysmenu-font-seg" role="radiogroup" aria-label="切换界面字号">
-                {FONT_SCALES.map((f) => {
-                  const active = fontScale === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      className={active ? 'is-active' : undefined}
-                      title={f.description}
-                      onClick={() => setFontScale(applyFontScale(f.id))}
-                    >
-                      <strong>{f.label}</strong>
-                      <small>{f.percentLabel}</small>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="m-sysmenu-list">
-              <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setTicketModalOpen(true); }}>
-                <MessageSquarePlus size={15} />
-                <span className="m-sysmenu-item-text">工单与意见反馈</span>
-                {adminOpenTickets > 0 ? <span className="m-sysmenu-badge is-alert">{adminOpenTickets} 待处理</span> : <span className="m-sysmenu-badge">截图 / 视频</span>}
+            <div className="m-sysmenu-quick-bar" data-testid="mlite-sysmenu-quick-bar">
+              <button
+                type="button"
+                className={`m-sysmenu-restart-btn${liteRestartGuard.armed ? ' is-armed' : ''}`}
+                data-testid="mlite-sysmenu-restart-btn"
+                onClick={liteRestartGuard.trigger}
+              >
+                <RotateCcw size={14} />
+                <span>{liteRestartGuard.armed ? '再点确认重开' : '重新开局'}</span>
               </button>
-              {lanSync.supported && (
-                <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setLanModal(true); }}>
-                  <Wifi size={15} />
-                  <span className="m-sysmenu-item-text">无线 / USB 副屏与投屏</span>
-                  <span className="m-sysmenu-badge">{lanSync.lan?.status === 'connected' ? '已连接' : '配对'}</span>
+            </div>
+            <div className="m-sysmenu-scroll">
+              <div className="m-sysmenu-theme-row">
+                <span className="m-sysmenu-row-label"><Palette size={13} /><span>界面主题</span></span>
+                <div className="m-sysmenu-theme-seg" role="radiogroup" aria-label="主题切换">
+                  {TERMINAL_THEMES.map((t) => {
+                    const active = themeId === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={active ? `is-active is-${t.id}` : undefined}
+                        title={`${t.fullTitle}：${t.subtitle}`}
+                        onClick={() => handleSelectTheme(t.id)}
+                      >
+                        <span className={`m-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
+                        <span>{t.shortLabel || t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="m-sysmenu-theme-row m-sysmenu-font-row">
+                <span className="m-sysmenu-row-label"><Type size={13} /><span>字号大小</span></span>
+                <div className="m-sysmenu-font-seg" role="radiogroup" aria-label="切换界面字号">
+                  {FONT_SCALES.map((f) => {
+                    const active = fontScale === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={active ? 'is-active' : undefined}
+                        title={f.description}
+                        onClick={() => setFontScale(applyFontScale(f.id))}
+                      >
+                        <strong>{f.shortLabel || f.label}</strong>
+                        <small>{f.percentLabel}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="m-sysmenu-list">
+                <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setTicketModalOpen(true); }}>
+                  <MessageSquarePlus size={14} />
+                  <span className="m-sysmenu-item-text">工单与意见反馈</span>
+                  {adminOpenTickets > 0 ? <span className="m-sysmenu-badge is-alert">{adminOpenTickets} 待处理</span> : <span className="m-sysmenu-badge">截图 / 视频</span>}
                 </button>
-              )}
-              {window.PRTSUpdate && (
-                <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setHotUpdateOpenSignal(n => n + 1); }}>
-                  <Download size={15} />
-                  <span className="m-sysmenu-item-text">版本与热更新</span>
-                  <span className={`m-sysmenu-badge${hotUpdateSummary?.hasUpdate ? ' is-alert' : ''}`}>{hotUpdateSummary?.label || '检查更新'}</span>
-                </button>
-              )}
+                {lanSync.supported && (
+                  <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setLanModal(true); }}>
+                    <Wifi size={14} />
+                    <span className="m-sysmenu-item-text">无线 / USB 副屏与投屏</span>
+                    <span className="m-sysmenu-badge">{lanSync.lan?.status === 'connected' ? '已连接' : '配对'}</span>
+                  </button>
+                )}
+                {window.PRTSUpdate && (
+                  <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setHotUpdateOpenSignal(n => n + 1); }}>
+                    <Download size={14} />
+                    <span className="m-sysmenu-item-text">版本与热更新</span>
+                    <span className={`m-sysmenu-badge${hotUpdateSummary?.hasUpdate ? ' is-alert' : ''}`}>{hotUpdateSummary?.label || '检查更新'}</span>
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                className="m-sysmenu-account"
+                onClick={() => { setSysMenuOpen(false); setAuthModalState({ open: true }); }}
+              >
+                <span className="m-sysmenu-avatar"><User size={15} /></span>
+                <span className="m-sysmenu-account-meta">
+                  <strong>{plazaSession ? plazaSession.user.nickname : '登录 / 注册账号'}</strong>
+                  <small>{plazaSession ? plazaSession.user.email : '登录后可提交反馈工单与附带截图/视频'}</small>
+                </span>
+              </button>
             </div>
           </section>
         </div>

@@ -33,6 +33,8 @@ import {
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { WindowTitleBarControls } from './WindowTitleBarControls';
 import { TacticalRichText } from '../components/TacticalRichText';
+import { shouldConfirmRestart, useInlineRestartGuard } from '../shared/useInlineRestartGuard';
+import type { SharedReportViewState } from './BattleReportsView';
 import { loadoutSummary } from '../components/guidePresentation';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import {
@@ -185,6 +187,8 @@ export interface MumuDrawerAppProps {
   lanEnabled?: boolean;
   guideStage?: 'picker' | 'detail';
   shopOverlay?: ShopOverlayBarState;
+  sharedReportView?: SharedReportViewState;
+  sourceDomain?: 'guide' | 'workshop' | 'reports' | 'reference' | 'fun';
 }
 
 export default function MumuDrawerApp({
@@ -229,6 +233,8 @@ export default function MumuDrawerApp({
   lanEnabled = false,
   guideStage = 'picker',
   shopOverlay,
+  sharedReportView,
+  sourceDomain,
 }: MumuDrawerAppProps) {
   const [desktopTheme, setDesktopTheme] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setDesktopTheme), []);
@@ -247,17 +253,39 @@ export default function MumuDrawerApp({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [visible]);
   const initialLiveMatch = Boolean(records.live?.report && records.live.report.rounds.length > 0);
-  const [activeTab, setActiveTab] = useState<DrawerTab>(() => (initialLiveMatch ? 'overview' : 'guide'));
+  const initialDrawerTab: DrawerTab = sourceDomain === 'reports'
+    ? 'report'
+    : (initialLiveMatch ? 'overview' : 'guide');
+  const [activeTab, setActiveTab] = useState<DrawerTab>(initialDrawerTab);
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<DrawerTab>>(
-    () => new Set<DrawerTab>([initialLiveMatch ? 'overview' : 'guide']),
+    () => new Set<DrawerTab>([initialDrawerTab]),
   );
+  const prevVisibleRef = useRef<boolean>(visible);
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = visible;
+    if (!wasVisible && visible && sourceDomain === 'reports') {
+      setVisitedTabs(prev => (prev.has('report') ? prev : new Set([...prev, 'report'])));
+      setActiveTab('report');
+    }
+  }, [sourceDomain, visible]);
   const activeTabRef = useRef<DrawerTab>(activeTab);
   activeTabRef.current = activeTab;
   const autoSwitchedMatchKeyRef = useRef<string | null>(
     initialLiveMatch && records.live?.key ? records.live.key : null,
   );
-  const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('rounds');
-  const [visitedReportSubTabs, setVisitedReportSubTabs] = useState<ReadonlySet<ReportSubTab>>(() => new Set<ReportSubTab>(['rounds']));
+  const [localReportSubTab, setLocalReportSubTab] = useState<ReportSubTab>('rounds');
+  const reportSubTab: ReportSubTab = sharedReportView && sharedReportView.tab !== 'deck'
+    ? sharedReportView.tab
+    : localReportSubTab;
+  const setReportSubTab = useCallback((nextSub: ReportSubTab) => {
+    setLocalReportSubTab(nextSub);
+    sharedReportView?.setTab(nextSub);
+  }, [sharedReportView]);
+  const [visitedReportSubTabs, setVisitedReportSubTabs] = useState<ReadonlySet<ReportSubTab>>(() => new Set<ReportSubTab>([reportSubTab]));
+  useEffect(() => {
+    setVisitedReportSubTabs(prev => (prev.has(reportSubTab) ? prev : new Set([...prev, reportSubTab])));
+  }, [reportSubTab]);
   const bodyRef = useRef<HTMLElement>(null);
   const tabScrollRef = useRef<Record<DrawerTab, number>>({
     overview: 0,
@@ -281,7 +309,7 @@ export default function MumuDrawerApp({
     if (activeTabRef.current === 'report' && bodyRef.current) {
       bodyRef.current.scrollTop = 0;
     }
-  }, []);
+  }, [setReportSubTab]);
 
   const liveRecordKey = records.live?.key ?? null;
   const liveRecordHasRounds = Boolean(records.live?.report && records.live.report.rounds.length > 0);
@@ -293,10 +321,10 @@ export default function MumuDrawerApp({
   }, [liveRecordHasRounds, liveRecordKey]);
 
   useEffect(() => {
-    if (bodyRef.current) {
+    if (visible && bodyRef.current) {
       bodyRef.current.scrollTop = tabScrollRef.current[activeTab] ?? 0;
     }
-  }, [activeTab]);
+  }, [activeTab, visible]);
 
   useEffect(() => {
     if (activeTabRef.current === 'report' && bodyRef.current) {
@@ -305,11 +333,36 @@ export default function MumuDrawerApp({
     }
   }, [reportSubTab]);
 
-  const [openedKey, setOpenedKey] = useState<string | null>(null);
-  const [perspective, setPerspective] = useState<{ key: string; seat: ReportSeat } | null>(null);
-  const [bossFilter, setBossFilter] = useState<{ key: string; round: number } | null>(null);
-  const [previewFilter, setPreviewFilter] = useState<{ key: string; round: PreviewRoundFilter } | null>(null);
+  const [localOpenedKey, setLocalOpenedKey] = useState<string | null>(null);
+  const openedKey = sharedReportView ? sharedReportView.openedKey : localOpenedKey;
+  const setOpenedKey = sharedReportView ? sharedReportView.setOpenedKey : setLocalOpenedKey;
+  const [localPerspective, setLocalPerspective] = useState<{ key: string; seat: ReportSeat } | null>(null);
+  const perspective = sharedReportView ? sharedReportView.perspective : localPerspective;
+  const setPerspective = sharedReportView ? sharedReportView.setPerspective : setLocalPerspective;
+  const [localBossFilter, setLocalBossFilter] = useState<{ key: string; round: number } | null>(null);
+  const bossFilter = sharedReportView ? sharedReportView.bossFilter : localBossFilter;
+  const setBossFilter = sharedReportView ? sharedReportView.setBossFilter : setLocalBossFilter;
+  const [localPreviewFilter, setLocalPreviewFilter] = useState<{ key: string; round: PreviewRoundFilter } | null>(null);
+  const previewFilter = sharedReportView ? sharedReportView.previewFilter : localPreviewFilter;
+  const setPreviewFilter = sharedReportView ? sharedReportView.setPreviewFilter : setLocalPreviewFilter;
   const [exported, setExported] = useState<ReportSummary | null>(null);
+  useEffect(() => {
+    if (!visible) {
+      setExported(null);
+    }
+  }, [visible]);
+  const drawerRestartGuard = useInlineRestartGuard({
+    needsConfirm: shouldConfirmRestart({
+      round: currentRound,
+      hasSelectedComp: Boolean(selectedCompId),
+      hasBans: banState.bannedCovenants.length > 0 || banState.bannedOperators.length > 0,
+      isLiveMatch: Boolean(records.live?.report),
+    }),
+    confirmWindowMs: 2400,
+    onRestart: () => {
+      void onClearBans();
+    },
+  });
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [banPanelOpen, setBanPanelOpen] = useState(false);
   const [compSearchQuery, setCompSearchQuery] = useState('');
@@ -324,7 +377,7 @@ export default function MumuDrawerApp({
   const [wishTick, setWishTick] = useState(0);
   const [hudAutoPassthrough, setHudAutoPassthrough] = useState(readHudAutoPassthrough);
   useEffect(() => subscribeHudAutoPassthrough(() => setHudAutoPassthrough(readHudAutoPassthrough())), []);
-  const prevLiveKeyRef = useRef<string | undefined>(undefined);
+  const prevLiveKeyRef = useRef<string | undefined>(records.live?.key);
 
   useEscapeLayer(
     visible && activeTab === 'guide' && guideStage === 'detail' && Boolean(onExitComp),
@@ -781,6 +834,16 @@ export default function MumuDrawerApp({
               <span>吸附</span>
             </button>
           )}
+          <button
+            type="button"
+            className={`mumu-top-btn is-restart${drawerRestartGuard.armed ? ' is-armed' : ''}`}
+            data-testid="mumu-top-restart-btn"
+            onClick={drawerRestartGuard.trigger}
+            title={drawerRestartGuard.armed ? '2.4 秒内再次点击确认重新开局（清空本局禁选与进度）' : '局内免切屏重新开局'}
+          >
+            <RotateCcw size={11} />
+            <span>{drawerRestartGuard.armed ? '确认重开' : '新局'}</span>
+          </button>
           {onExpandWide && (
             <button
               type="button"
@@ -1162,8 +1225,12 @@ export default function MumuDrawerApp({
                     </button>
                   )}
                   {(banState.bannedCovenants.length > 0 || banState.bannedOperators.length > 0) && (
-                    <button type="button" className="mumu-btn" onClick={() => void onClearBans()}>
-                      <RotateCcw size={11} />清空
+                    <button
+                      type="button"
+                      className={`mumu-btn${drawerRestartGuard.armed ? ' is-armed' : ''}`}
+                      onClick={drawerRestartGuard.trigger}
+                    >
+                      <RotateCcw size={11} />{drawerRestartGuard.armed ? '再点确认清空' : '清空新局'}
                     </button>
                   )}
                 </div>
@@ -1888,7 +1955,7 @@ export default function MumuDrawerApp({
               <span>解锁穿透</span>
             </button>
           )}
-          {onExpandWide && !hasFooterUrgentAction && (
+          {onExpandWide && (
             <button
               type="button"
               className="mumu-foot-btn"

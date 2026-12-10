@@ -1,6 +1,10 @@
 // 青逝痕 Tenkinoko 制作
 import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, ChevronDown, Crosshair, Download, MessageSquareWarning, PanelRight, Pin, Settings2, Smartphone, Unlock, User } from 'lucide-react';
+import { AppWindow, ChevronDown, Crosshair, Download, MessageSquareWarning, PanelRight, Pin, RotateCcw, Settings2, Smartphone, Unlock, User } from 'lucide-react';
+import { shouldConfirmRestart, useInlineRestartGuard } from './shared/useInlineRestartGuard';
+import { HUD_CMD_STORAGE_KEY, isHudNewMatchAction } from './desktop/hudCommandBridge';
+import type { SharedReportTab, SharedReportViewState } from './desktop/BattleReportsView';
+import type { PreviewRoundFilter, ReportSeat } from './desktop/battleReportData';
 import { PRODUCT_BRAND } from './brand/productBrand';
 import { WindowTitleBarControls } from './desktop/WindowTitleBarControls';
 import {
@@ -624,6 +628,29 @@ export default function App() {
   }, [matchSyncId, matchSyncSource, banState, currentRound, guideStage]);
 
   const [windowMode, setWindowMode] = useState<WindowLayoutMode>(isMumuDemo ? 'mumu-drawer' : 'wide');
+  const [sharedReportOpenedKey, setSharedReportOpenedKey] = useState<string | null>(null);
+  const [sharedReportTab, setSharedReportTab] = useState<SharedReportTab>('rounds');
+  const [sharedReportPerspective, setSharedReportPerspective] = useState<{ key: string; seat: ReportSeat } | null>(null);
+  const [sharedReportBossFilter, setSharedReportBossFilter] = useState<{ key: string; round: number } | null>(null);
+  const [sharedReportPreviewFilter, setSharedReportPreviewFilter] = useState<{ key: string; round: PreviewRoundFilter } | null>(null);
+  const sharedReportView = useMemo<SharedReportViewState>(() => ({
+    openedKey: sharedReportOpenedKey,
+    setOpenedKey: setSharedReportOpenedKey,
+    tab: sharedReportTab,
+    setTab: setSharedReportTab,
+    perspective: sharedReportPerspective,
+    setPerspective: setSharedReportPerspective,
+    bossFilter: sharedReportBossFilter,
+    setBossFilter: setSharedReportBossFilter,
+    previewFilter: sharedReportPreviewFilter,
+    setPreviewFilter: setSharedReportPreviewFilter,
+  }), [
+    sharedReportBossFilter,
+    sharedReportOpenedKey,
+    sharedReportPerspective,
+    sharedReportPreviewFilter,
+    sharedReportTab,
+  ]);
   const [hasOpenedMumuDrawer, setHasOpenedMumuDrawer] = useState<boolean>(isMumuDemo);
   useEffect(() => {
     if (windowMode === 'mumu-drawer') setHasOpenedMumuDrawer(true);
@@ -856,6 +883,26 @@ export default function App() {
     setAutoFollowRound(true);
   }, [clearManualBanDiff, resetBanSync]);
 
+  const sysMenuRestartGuard = useInlineRestartGuard({
+    needsConfirm: shouldConfirmRestart({
+      round: currentRound,
+      hasSelectedComp: Boolean(selectedCompId),
+      hasBans: banState.bannedCovenants.length > 0 || banState.bannedOperators.length > 0,
+      isLiveMatch: Boolean(records.live?.report),
+    }),
+    confirmWindowMs: 2400,
+    onRestart: () => {
+      setSysMenuOpen(false);
+      setPendingDomain('guide');
+      setActiveDomain('guide');
+      void clearBans();
+    },
+  });
+
+  useEffect(() => {
+    setSysMenuOpen(false);
+  }, [activeDomain, windowMode]);
+
   const openReference = useCallback((tab: ReferenceTab) => {
     prewarmDomainChunk('reference');
     setPendingDomain('reference');
@@ -1013,10 +1060,30 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== HUD_CMD_STORAGE_KEY || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue) as { type?: string };
+        if (parsed?.type === 'new-match') {
+          void clearBans();
+        }
+      } catch {
+        // ignore malformed bridge message
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [clearBans]);
+
+  useEffect(() => {
     const hud = desktopAPI?.hud;
     if (!hud?.onAction) return;
     return hud.onAction((action) => {
       if (!action || typeof action !== 'object') return;
+      if (isHudNewMatchAction(action)) {
+        void clearBans();
+        return;
+      }
       if (action.type === 'select-comp') {
         const compId = typeof action.compId === 'string' ? action.compId.trim() : '';
         if (compId) {
@@ -1036,7 +1103,7 @@ export default function App() {
         void scanWindow();
       }
     });
-  }, [handleManualRound, handleSelectCompId, scanWindow]);
+  }, [clearBans, handleManualRound, handleSelectCompId, scanWindow]);
 
   useEffect(() => {
     if (isMumuDemo || windowMode === 'mumu-drawer') return;
@@ -1391,6 +1458,8 @@ export default function App() {
               lanEnabled={Boolean(lanState?.enabled)}
               guideStage={guideStage}
               shopOverlay={hasShopOverlayUi ? shopOverlay.barState : undefined}
+              sharedReportView={sharedReportView}
+              sourceDomain={activeDomain}
             />
           </Suspense>
         </div>
@@ -1487,7 +1556,7 @@ export default function App() {
               <span>{hotUpdateSummary.isReady ? '重启更新' : '有更新'}</span>
             </button>
           )}
-          {isEmulatorClientSource(clientSource) && (desktopAPI?.windowLayout || isMumuDemo) && (
+          {(desktopAPI?.windowLayout || isMumuDemo) && (
             <button
               type="button"
               onClick={() => {
@@ -1495,11 +1564,19 @@ export default function App() {
                 if (desktopAPI?.windowLayout) void desktopAPI.windowLayout.setMode('mumu-drawer');
                 else setWindowMode('mumu-drawer');
               }}
-              title={`切换到 ${emulatorShortLabel(clientSource)} 右侧贴边战术抽屉（方案 A）`}
+              title={
+                isEmulatorClientSource(clientSource)
+                  ? `切换到 ${emulatorShortLabel(clientSource)} 右侧贴边战术抽屉`
+                  : '切换到紧凑侧边战术抽屉（416px）'
+              }
               className="d-button d-small d-mumu-switch-btn"
             >
               <PanelRight size={13} />
-              <span>{clientSource === 'ldplayer' ? '雷电抽屉' : `${emulatorShortLabel(clientSource)} 抽屉`}</span>
+              <span>
+                {isEmulatorClientSource(clientSource)
+                  ? (clientSource === 'ldplayer' ? '雷电抽屉' : `${emulatorShortLabel(clientSource)} 抽屉`)
+                  : '侧边抽屉'}
+              </span>
             </button>
           )}
           {desktopAPI?.hud && (
@@ -1607,6 +1684,18 @@ export default function App() {
 
             {sysMenuOpen && (
               <div className="d-sysmenu-popover" role="menu">
+                <div className="d-sysmenu-quick-bar">
+                  <button
+                    type="button"
+                    className={`d-sysmenu-restart-btn${sysMenuRestartGuard.armed ? ' is-armed' : ''}`}
+                    data-testid="desktop-sysmenu-restart-btn"
+                    onClick={sysMenuRestartGuard.trigger}
+                  >
+                    <RotateCcw size={13} />
+                    <span>{sysMenuRestartGuard.armed ? '再点确认重开' : '重新开局'}</span>
+                    <small>{sysMenuRestartGuard.armed ? '2.4s 内确认' : '清空本局'}</small>
+                  </button>
+                </div>
                 <div className="d-sysmenu-account">
                   <div className="d-sysmenu-avatar" aria-hidden="true">
                     {plazaSession ? (Array.from(String(plazaSession.user?.nickname || '?'))[0] || '?').toUpperCase() : <User size={14} />}
@@ -1822,6 +1911,7 @@ export default function App() {
               onCloneLineupSaved={handleCloneLineupSaved}
               onCloneLineupEdit={handleCloneLineupEdit}
               shared={battleReportsShared}
+              sharedView={sharedReportView}
             />
           </Suspense>
         </DomainKeepAlivePanel>

@@ -483,12 +483,19 @@ export function MobileCaptureToggle({
   );
 }
 
-export function MobileLiveWaveStrip({ capture }: { capture?: MobileCaptureState | null }) {
+export function MobileLiveWaveStrip({
+  capture,
+  hideNextWave = false,
+}: {
+  capture?: MobileCaptureState | null;
+  hideNextWave?: boolean;
+}) {
   const [showAllWaves, setShowAllWaves] = useState(false);
   if (!capture || !capture.running) return null;
   const forecastList = capture.forecastEnemies || [];
   const allWaves = capture.allWaves || [];
-  const hasForecast = forecastList.length > 0 || Boolean(capture.forecastText);
+  const hasForecast = !hideNextWave && (forecastList.length > 0 || Boolean(capture.forecastText));
+  const showWaveSection = !hideNextWave && (hasForecast || allWaves.length > 0);
   const leakEnemies = capture.leak?.enemies || [];
   const hasLeak = Boolean(capture.leak) && (
     (capture.leak.selfLeaks ?? 0) > 0
@@ -496,11 +503,11 @@ export function MobileLiveWaveStrip({ capture }: { capture?: MobileCaptureState 
     || capture.leak.assistKills > 0
     || capture.leak.uncoveredLeaks > 0
   );
-  if (!hasForecast && !hasLeak && allWaves.length === 0) return null;
+  if (!showWaveSection && !hasLeak) return null;
 
   return (
     <div className="m-live-wave" aria-label="本机实时战报">
-      {(hasForecast || allWaves.length > 0) && (
+      {showWaveSection && (
         <div className="m-live-row is-spawn">
           <span className="m-live-tag">
             {capture.forecastRound > capture.round ? `下波 R${capture.forecastRound}` : `本波 R${capture.forecastRound || capture.round || 1}`}

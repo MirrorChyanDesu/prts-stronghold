@@ -68,6 +68,7 @@ import {
   useMobileCaptureSync,
 } from './MobileCapturePanel';
 import { isOverlayRuntime, parseOverlayExpandEvent, readBestNativeLiveRound, useRoundScannerSync, type RoundSyncProgress } from './RoundSync';
+import { shouldConfirmRestart, useInlineRestartGuard } from '../shared/useInlineRestartGuard';
 import { StrategyBadge } from '../components/StrategyBadge';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
@@ -111,6 +112,68 @@ import './mobileClosureTheme.css';
 import './mobileTerminalThemes.css';
 
 const MOBILE_IMPORTED_COMPS_KEY = 'prts-mobile-imported-comps-v1';
+export const MOBILE_UI_STATE_KEY = 'prts:mobile-ui-state:v1';
+
+interface MobileUiStateSnapshot {
+  ovTab?: OverlayDrawerTab;
+  planPool?: PlanPoolTab;
+  difficulty?: string;
+  planQuery?: string;
+  reportCum?: boolean;
+  reportRound?: number;
+  reportSubTab?: 'match' | 'career';
+  scrollByStep?: Partial<Record<MobileStep, number>>;
+}
+
+function readMobileUiState(): MobileUiStateSnapshot | null {
+  const tryRead = (store: Storage | undefined): MobileUiStateSnapshot | null => {
+    try {
+      if (!store) return null;
+      const raw = store.getItem(MOBILE_UI_STATE_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw) as Record<string, unknown>;
+      if (!obj || typeof obj !== 'object') return null;
+      const validOvTabs = new Set<OverlayDrawerTab>(['round', 'roster', 'equip', 'board', 'telem']);
+      const validPools = new Set<PlanPoolTab>(['s1', 'local', 's0']);
+      const rawScroll = obj.scrollByStep && typeof obj.scrollByStep === 'object' ? (obj.scrollByStep as Record<string, unknown>) : null;
+      const scrollByStep: Partial<Record<MobileStep, number>> = {};
+      if (rawScroll) {
+        for (const step of ['ban', 'plans', 'guide', 'report', 'library'] as const) {
+          const v = rawScroll[step];
+          if (typeof v === 'number' && Number.isFinite(v) && v >= 0) scrollByStep[step] = Math.trunc(v);
+        }
+      }
+      return {
+        ovTab: typeof obj.ovTab === 'string' && validOvTabs.has(obj.ovTab as OverlayDrawerTab) ? (obj.ovTab as OverlayDrawerTab) : undefined,
+        planPool: typeof obj.planPool === 'string' && validPools.has(obj.planPool as PlanPoolTab) ? (obj.planPool as PlanPoolTab) : undefined,
+        difficulty: typeof obj.difficulty === 'string' ? obj.difficulty.slice(0, 24) : undefined,
+        planQuery: typeof obj.planQuery === 'string' ? obj.planQuery.slice(0, 80) : undefined,
+        reportCum: typeof obj.reportCum === 'boolean' ? obj.reportCum : undefined,
+        reportRound: typeof obj.reportRound === 'number' && Number.isFinite(obj.reportRound) ? Math.max(1, Math.min(15, Math.trunc(obj.reportRound))) : undefined,
+        reportSubTab: obj.reportSubTab === 'career' ? 'career' : obj.reportSubTab === 'match' ? 'match' : undefined,
+        scrollByStep,
+      };
+    } catch {
+      return null;
+    }
+  };
+  return tryRead(typeof sessionStorage !== 'undefined' ? sessionStorage : undefined)
+    ?? tryRead(typeof localStorage !== 'undefined' ? localStorage : undefined);
+}
+
+function writeMobileUiState(snapshot: MobileUiStateSnapshot): void {
+  const serialized = JSON.stringify(snapshot);
+  try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(MOBILE_UI_STATE_KEY, serialized); } catch {}
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(MOBILE_UI_STATE_KEY, serialized); } catch {}
+}
+
+function detectLandscapeViewport(): boolean {
+  if (typeof window === 'undefined') return true;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return true;
+  return w >= h;
+}
 
 function syncHorizontalScrollFade(el: HTMLElement | null) {
   if (!el) return;
@@ -319,9 +382,25 @@ export default function MobileApp() {
   const [opPickerOpen, setOpPickerOpen] = useState(false);
   const [opPickerScope, setOpPickerScope] = useState<'banned' | 'secondary' | 'all'>('all');
   const [opPickerLimit, setOpPickerLimit] = useState(36);
-  const [difficulty, setDifficulty] = useState('全部');
-  const [planPool, setPlanPool] = useState<PlanPoolTab>('s1');
-  const [planQuery, setPlanQuery] = useState('');
+  const savedMobileUiRef = useRef<MobileUiStateSnapshot | null | undefined>(undefined);
+  if (savedMobileUiRef.current === undefined) {
+    savedMobileUiRef.current = readMobileUiState();
+  }
+  const savedMobileUi = savedMobileUiRef.current;
+  const [difficulty, setDifficulty] = useState(() => savedMobileUi?.difficulty ?? '全部');
+  const [planPool, setPlanPool] = useState<PlanPoolTab>(() => savedMobileUi?.planPool ?? 's1');
+  const [planQuery, setPlanQuery] = useState(() => savedMobileUi?.planQuery ?? '');
+  const [isLandscapeViewport, setIsLandscapeViewport] = useState<boolean>(detectLandscapeViewport);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setIsLandscapeViewport(detectLandscapeViewport());
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
   const planSearchInputRef = useRef<HTMLInputElement>(null);
   const planPoolSegRef = useRef<HTMLDivElement>(null);
   const difficultyChipsRef = useRef<HTMLDivElement>(null);
@@ -344,7 +423,7 @@ export default function MobileApp() {
       return parseHudPrefsJson(null, initialTheme);
     }
   });
-  const [ovTab, setOvTab] = useState<OverlayDrawerTab>('round');
+  const [ovTab, setOvTab] = useState<OverlayDrawerTab>(() => savedMobileUi?.ovTab ?? 'round');
   const [ovPickerOpen, setOvPickerOpen] = useState(false);
   const [ovPickerPool, setOvPickerPool] = useState<PlanPoolTab>('s1');
   const [ovPickerQuery, setOvPickerQuery] = useState('');
@@ -389,13 +468,12 @@ export default function MobileApp() {
   const [shareError, setShareError] = useState('');
   const [image, setImage] = useState<{ url: string; title: string } | null>(null);
   const [zoom, setZoom] = useState(100);
-  const [resetPrompt, setResetPrompt] = useState(false);
   const [help, setHelp] = useState(false);
   const [lanModal, setLanModal] = useState(false);
   const [correcting, setCorrecting] = useState(false);
-  const [reportCum, setReportCum] = useState(true);
-  const [reportRound, setReportRound] = useState(1);
-  const [reportSubTab, setReportSubTab] = useState<'match' | 'career'>('match');
+  const [reportCum, setReportCum] = useState(() => savedMobileUi?.reportCum ?? true);
+  const [reportRound, setReportRound] = useState(() => savedMobileUi?.reportRound ?? 1);
+  const [reportSubTab, setReportSubTab] = useState<'match' | 'career'>(() => savedMobileUi?.reportSubTab ?? 'match');
   const [visitedSteps, setVisitedSteps] = useState<ReadonlySet<MobileStep>>(
     () => new Set<MobileStep>([session.step]),
   );
@@ -432,7 +510,9 @@ export default function MobileApp() {
     };
   }, []);
   const scrollRef = useRef<HTMLElement>(null);
-  const scrollPositionsRef = useRef<Partial<Record<MobileStep, number>>>({});
+  const scrollPositionsRef = useRef<Partial<Record<MobileStep, number>>>({
+    ...(savedMobileUi?.scrollByStep ?? {}),
+  });
   const prevStepRef = useRef<MobileStep>(session.step);
   const prevCompIdRef = useRef<string | undefined>(session.compId);
   const lastManualStepAtRef = useRef(0);
@@ -688,7 +768,6 @@ export default function MobileApp() {
   useEscapeLayer(shareModalOpen, ESCAPE_PRIORITY.MODAL, () => setShareModalOpen(false));
   useEscapeLayer(lanModal, ESCAPE_PRIORITY.MODAL, () => setLanModal(false));
   useEscapeLayer(help, ESCAPE_PRIORITY.MODAL, () => setHelp(false));
-  useEscapeLayer(resetPrompt, ESCAPE_PRIORITY.DIALOG, () => setResetPrompt(false));
   const toggleFavorite = useCallback((id: string) => setFavorites(prev => toggleFavoriteId(prev, id)), []);
   const manualRound = useCallback((value: number) => {
     window.PRTSRound?.pause();
@@ -714,7 +793,6 @@ export default function MobileApp() {
   const applyScan = useCallback((scan: CovenantScan) => {
     if (scan.status === 'ready') {
       resetRoundSync();
-      setResetPrompt(false);
       setHelp(false);
       setImage(null);
       if (overlay) {
@@ -964,12 +1042,55 @@ export default function MobileApp() {
     }
     return '请在安卓安装版中使用一键导入';
   }, [lanSync.lan?.payload?.mobileCapture?.boss]);
-  const startNewMatch = () => {
+  const startNewMatch = useCallback(() => {
     window.PRTSScan?.reset();
     resetRoundSync();
     dispatch({ type: 'newMatch' });
-    setResetPrompt(false);
-  };
+    setSysMenuOpen(false);
+    setOvPickerOpen(false);
+    setReportCum(true);
+    setReportRound(1);
+  }, [resetRoundSync]);
+
+  const hasAnyOwnedOperators = useMemo(
+    () => Object.values(session.ownedOperators ?? {}).some(m => Boolean(m && Object.keys(m).length > 0)),
+    [session.ownedOperators],
+  );
+  const restartGuard = useInlineRestartGuard({
+    needsConfirm: shouldConfirmRestart({
+      round,
+      hasSelectedComp: Boolean(session.compId),
+      hasBans: banCount > 0,
+      hasOwned: hasAnyOwnedOperators,
+      isLiveMatch: Boolean(captureSync.capture?.running),
+    }),
+    confirmWindowMs: 2400,
+    onRestart: startNewMatch,
+  });
+
+  useEffect(() => {
+    writeMobileUiState({
+      ovTab,
+      planPool,
+      difficulty,
+      planQuery,
+      reportCum,
+      reportRound,
+      reportSubTab,
+      scrollByStep: scrollPositionsRef.current,
+    });
+  }, [difficulty, ovTab, planPool, planQuery, reportCum, reportRound, reportSubTab]);
+
+  useEffect(() => {
+    if (session.step === 'guide') return;
+    const el = scrollRef.current;
+    const savedTop = scrollPositionsRef.current[session.step] ?? 0;
+    if (!el || savedTop <= 0) return;
+    const raf = requestAnimationFrame(() => {
+      el.scrollTop = savedTop;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   useEffect(() => {
     try { localStorage.setItem(MOBILE_SESSION_KEY, JSON.stringify(session)); setStorageError(false); }
@@ -981,7 +1102,17 @@ export default function MobileApp() {
   const handleMainScroll = useCallback((ev: React.UIEvent<HTMLElement>) => {
     if (session.step === 'guide') return;
     scrollPositionsRef.current[session.step] = ev.currentTarget.scrollTop;
-  }, [session.step]);
+    writeMobileUiState({
+      ovTab,
+      planPool,
+      difficulty,
+      planQuery,
+      reportCum,
+      reportRound,
+      reportSubTab,
+      scrollByStep: scrollPositionsRef.current,
+    });
+  }, [difficulty, ovTab, planPool, planQuery, reportCum, reportRound, reportSubTab, session.step]);
   useEffect(() => {
     const prevStep = prevStepRef.current;
     const prevCompId = prevCompIdRef.current;
@@ -1021,7 +1152,12 @@ export default function MobileApp() {
           dispatch({ type: 'round', round: bestRound });
         }
       }
-      if (parsed.stripTab === 'guide') {
+      if (parsed.stripTab === 'dps') {
+        setOvTab('telem');
+        if (!overlay) {
+          dispatch({ type: 'step', step: 'report' });
+        }
+      } else if (parsed.stripTab === 'guide') {
         if (compIdRef.current) {
           dispatch({ type: 'step', step: 'guide' });
         } else if (stepRef.current === 'library' || stepRef.current === 'report') {
@@ -1316,16 +1452,29 @@ export default function MobileApp() {
           </button>
 
           <div className="m-ov-tools">
+            <button
+              type="button"
+              className={`m-ov-tool-btn m-ov-restart-btn${restartGuard.armed ? ' is-armed' : ''}`}
+              data-testid="m-ov-restart-btn"
+              aria-label={restartGuard.armed ? '再次点击确认重新开局' : '免切屏重新开局'}
+              title={restartGuard.armed ? '2.4 秒内再点一次确认重新开局' : '局内免切屏重新开局'}
+              onClick={restartGuard.trigger}
+            >
+              <RotateCcw size={11} />
+              <span>{restartGuard.armed ? '确认重开' : '新局'}</span>
+            </button>
             {hasNativeHudV2 && (
               <>
-                <button
-                  type="button"
-                  className={`m-ov-tool-btn${hudPrefs.widePanel ? ' is-active' : ''}`}
-                  title="切换侧边抽屉宽度（窄窗 / 宽窗）"
-                  onClick={handleToggleWidePanel}
-                >
-                  {hudPrefs.widePanel ? '窄窗' : '宽窗'}
-                </button>
+                {isLandscapeViewport && (
+                  <button
+                    type="button"
+                    className={`m-ov-tool-btn${hudPrefs.widePanel ? ' is-active' : ''}`}
+                    title="切换侧边抽屉宽度（窄窗 / 宽窗）"
+                    onClick={handleToggleWidePanel}
+                  >
+                    {hudPrefs.widePanel ? '窄窗' : '宽窗'}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="m-ov-tool-btn"
@@ -1534,8 +1683,17 @@ export default function MobileApp() {
           <span className="m-menu-dot" aria-hidden="true" />
         </button>
       )}
-      {overlay && (lanSync.supported || lanHost.supported) && <button className={`m-icon-button m-lan-trigger${(lanSync.lan?.status === 'connected' || lanHost.hostState?.enabled) ? ' is-connected' : ''}`} aria-label="无线副屏与投屏配对" title="无线副屏与投屏配对" onClick={() => setLanModal(true)}><Wifi size={16} /></button>}
-      <button className="m-icon-button" aria-label="开始新局" title="开始新局" onClick={() => setResetPrompt(true)}><RotateCcw size={16} /></button>
+      {(lanSync.supported || lanHost.supported) && <button className={`m-icon-button m-lan-trigger${(lanSync.lan?.status === 'connected' || lanHost.hostState?.enabled) ? ' is-connected' : ''}`} aria-label="无线副屏与投屏配对" title="无线副屏与投屏配对" onClick={() => setLanModal(true)}><Wifi size={16} /></button>}
+      <button
+        type="button"
+        className={`m-icon-button m-workbar-restart-btn${restartGuard.armed ? ' is-armed' : ''}`}
+        aria-label={restartGuard.armed ? '再次点击确认重新开局' : '重新开局'}
+        title={restartGuard.armed ? '2.4 秒内再点确认重新开局' : '重新开局'}
+        onClick={restartGuard.trigger}
+      >
+        <RotateCcw size={15} />
+        {restartGuard.armed && <span>确认重开</span>}
+      </button>
       <button
         type="button"
         className={`m-workbar-ticket-btn${adminOpenTickets > 0 ? ' has-alert' : ''}`}
@@ -1924,6 +2082,9 @@ export default function MobileApp() {
                 onClearOwned={handleClearOwned}
                 onBack={handleGuideBack}
                 onOpenImage={openImage}
+                onNewMatch={startNewMatch}
+                onOpenMenu={() => setSysMenuOpen(true)}
+                hasMenuAlert={Boolean(adminOpenTickets > 0 || hotUpdateSummary?.hasUpdate)}
                 plazaSession={plazaSession}
                 onRequireAuth={handleRequireAuth}
               />
@@ -2263,132 +2424,150 @@ export default function MobileApp() {
             <h2>终端菜单</h2>
             <button type="button" className="m-icon-button" aria-label="关闭菜单" onClick={() => setSysMenuOpen(false)}><X size={16} /></button>
           </div>
-          <button
-            type="button"
-            className="m-sysmenu-account"
-            onClick={() => { setSysMenuOpen(false); setAuthModalState({ open: true }); }}
-          >
-            <span className="m-sysmenu-avatar"><User size={16} /></span>
-            <span className="m-sysmenu-account-meta">
-              <strong>{plazaSession ? plazaSession.user.nickname : '登录 / 注册社区账号'}</strong>
-              <small>{plazaSession ? plazaSession.user.email : '登录后可提交反馈工单、发表阵容评论'}</small>
-            </span>
-          </button>
-          <div className="m-sysmenu-theme-row">
-            <span className="m-sysmenu-row-label"><Palette size={14} /><span>界面主题</span></span>
-            <div className="m-sysmenu-theme-seg" role="radiogroup" aria-label="主题切换">
-              {TERMINAL_THEMES.map((t) => {
-                const active = themeId === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={active ? `is-active is-${t.id}` : undefined}
-                    title={`${t.fullTitle}：${t.subtitle}`}
-                    onClick={() => handleSelectTheme(t.id)}
-                  >
-                    <span className={`m-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
-                    <span>{t.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="m-sysmenu-quick-bar" data-testid="m-sysmenu-quick-bar">
+            <button
+              type="button"
+              className={`m-sysmenu-restart-btn${restartGuard.armed ? ' is-armed' : ''}`}
+              data-testid="m-sysmenu-restart-btn"
+              onClick={restartGuard.trigger}
+            >
+              <RotateCcw size={14} />
+              <span>{restartGuard.armed ? '再点确认重开' : '重新开局'}</span>
+            </button>
+            {overlay && (
+              <button
+                type="button"
+                className="m-sysmenu-swap-btn"
+                onClick={() => {
+                  setSysMenuOpen(false);
+                  setOvPickerOpen(true);
+                }}
+              >
+                ⇄ 换阵
+              </button>
+            )}
           </div>
-          <div className="m-sysmenu-theme-row m-sysmenu-font-row">
-            <span className="m-sysmenu-row-label"><Type size={14} /><span>字号大小</span></span>
-            <div className="m-sysmenu-font-seg" role="radiogroup" aria-label="切换界面字号">
-              {FONT_SCALES.map((f) => {
-                const active = fontScale === f.id;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={active ? 'is-active' : undefined}
-                    title={f.description}
-                    onClick={() => setFontScale(applyFontScale(f.id))}
-                  >
-                    <strong>{f.label}</strong>
-                    <small>{f.percentLabel}</small>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          {overlay && hasNativeHudV2 && (
+          <div className="m-sysmenu-scroll">
             <div className="m-sysmenu-theme-row">
-              <span className="m-sysmenu-row-label"><SlidersHorizontal size={14} /><span>悬浮伴生条与丝带</span></span>
-              <div className="m-ov-sysmenu-hud-grid">
-                <div className="m-ov-comp-ctrl-group">
-                  <span>停靠</span>
-                  {HUD_DOCK_ORDER.map(d => (
+              <span className="m-sysmenu-row-label"><Palette size={13} /><span>界面主题</span></span>
+              <div className="m-sysmenu-theme-seg" role="radiogroup" aria-label="主题切换">
+                {TERMINAL_THEMES.map((t) => {
+                  const active = themeId === t.id;
+                  return (
                     <button
-                      key={d}
+                      key={t.id}
                       type="button"
-                      aria-pressed={hudPrefs.dock === d}
-                      onClick={() => {
-                        getOverlayBridge()?.setRibbonDock?.(d);
-                        setHudPrefs(prev => ({ ...prev, dock: d }));
-                      }}
+                      role="radio"
+                      aria-checked={active}
+                      className={active ? `is-active is-${t.id}` : undefined}
+                      title={`${t.fullTitle}：${t.subtitle}`}
+                      onClick={() => handleSelectTheme(t.id)}
                     >
-                      {HUD_DOCK_LABELS[d]}
+                      <span className={`m-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
+                      <span>{t.shortLabel || t.label}</span>
                     </button>
-                  ))}
-                </div>
-                <div className="m-ov-comp-ctrl-group">
-                  <span>伴生风</span>
-                  <button type="button" aria-pressed={hudPrefs.leftStyle === 'minimal'} onClick={() => handleSelectLeftStyle('minimal')}>
-                    极简半透
-                  </button>
-                  <button type="button" aria-pressed={hudPrefs.leftStyle === 'frosted'} onClick={() => handleSelectLeftStyle('frosted')}>
-                    磨砂卡片
-                  </button>
-                </div>
-                <div className="m-ov-comp-ctrl-group">
-                  <span>呼出方式</span>
-                  <button type="button" aria-pressed={!hudPrefs.legacyBall} onClick={() => { if (hudPrefs.legacyBall) handleToggleLegacyBall(); }}>
-                    右缘贴边滑条
-                  </button>
-                  <button type="button" aria-pressed={hudPrefs.legacyBall} onClick={() => { if (!hudPrefs.legacyBall) handleToggleLegacyBall(); }}>
-                    经典悬浮球
-                  </button>
-                </div>
+                  );
+                })}
               </div>
             </div>
-          )}
-          <div className="m-sysmenu-list">
-            <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setTicketModalOpen(true); }}>
-              <MessageSquarePlus size={15} />
-              <span className="m-sysmenu-item-text">工单与意见反馈</span>
-              {adminOpenTickets > 0 ? <span className="m-sysmenu-badge is-alert">{adminOpenTickets} 待处理</span> : <span className="m-sysmenu-badge">截图 / 视频</span>}
-            </button>
-            {(lanSync.supported || lanHost.supported) && (
-              <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setLanModal(true); }}>
-                <Wifi size={15} />
-                <span className="m-sysmenu-item-text">无线 / USB 副屏与投屏</span>
-                <span className="m-sysmenu-badge">{lanSync.lan?.status === 'connected' ? '已连接' : lanHost.hostState?.enabled ? `广播中(${lanHost.hostState.peerCount})` : '配对'}</span>
-              </button>
+            <div className="m-sysmenu-theme-row m-sysmenu-font-row">
+              <span className="m-sysmenu-row-label"><Type size={13} /><span>字号大小</span></span>
+              <div className="m-sysmenu-font-seg" role="radiogroup" aria-label="切换界面字号">
+                {FONT_SCALES.map((f) => {
+                  const active = fontScale === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={active ? 'is-active' : undefined}
+                      title={f.description}
+                      onClick={() => setFontScale(applyFontScale(f.id))}
+                    >
+                      <strong>{f.shortLabel || f.label}</strong>
+                      <small>{f.percentLabel}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {overlay && hasNativeHudV2 && (
+              <div className="m-sysmenu-theme-row">
+                <span className="m-sysmenu-row-label"><SlidersHorizontal size={13} /><span>悬浮伴生条与丝带</span></span>
+                <div className="m-ov-sysmenu-hud-grid">
+                  <div className="m-ov-comp-ctrl-group">
+                    <span>停靠</span>
+                    {HUD_DOCK_ORDER.map(d => (
+                      <button
+                        key={d}
+                        type="button"
+                        aria-pressed={hudPrefs.dock === d}
+                        onClick={() => {
+                          getOverlayBridge()?.setRibbonDock?.(d);
+                          setHudPrefs(prev => ({ ...prev, dock: d }));
+                        }}
+                      >
+                        {HUD_DOCK_LABELS[d]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="m-ov-comp-ctrl-group">
+                    <span>伴生风</span>
+                    <button type="button" aria-pressed={hudPrefs.leftStyle === 'minimal'} onClick={() => handleSelectLeftStyle('minimal')}>
+                      极简半透
+                    </button>
+                    <button type="button" aria-pressed={hudPrefs.leftStyle === 'frosted'} onClick={() => handleSelectLeftStyle('frosted')}>
+                      磨砂卡片
+                    </button>
+                  </div>
+                  <div className="m-ov-comp-ctrl-group">
+                    <span>呼出方式</span>
+                    <button type="button" aria-pressed={!hudPrefs.legacyBall} onClick={() => { if (hudPrefs.legacyBall) handleToggleLegacyBall(); }}>
+                      右缘贴边滑条
+                    </button>
+                    <button type="button" aria-pressed={hudPrefs.legacyBall} onClick={() => { if (!hudPrefs.legacyBall) handleToggleLegacyBall(); }}>
+                      经典悬浮球
+                    </button>
+                  </div>
+                </div>
+              </div>
             )}
-            {window.PRTSUpdate && (
-              <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setHotUpdateOpenSignal(n => n + 1); }}>
-                <Download size={15} />
-                <span className="m-sysmenu-item-text">版本与热更新</span>
-                <span className={`m-sysmenu-badge${hotUpdateSummary?.hasUpdate ? ' is-alert' : ''}`}>{hotUpdateSummary?.label || '检查更新'}</span>
+            <div className="m-sysmenu-list">
+              <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setTicketModalOpen(true); }}>
+                <MessageSquarePlus size={14} />
+                <span className="m-sysmenu-item-text">工单与意见反馈</span>
+                {adminOpenTickets > 0 ? <span className="m-sysmenu-badge is-alert">{adminOpenTickets} 待处理</span> : <span className="m-sysmenu-badge">截图 / 视频</span>}
               </button>
-            )}
-            {overlay && (
-              <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setResetPrompt(true); }}>
-                <RotateCcw size={15} />
-                <span className="m-sysmenu-item-text">开始新局</span>
-                <span className="m-sysmenu-badge">清空本局</span>
+              {(lanSync.supported || lanHost.supported) && (
+                <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setLanModal(true); }}>
+                  <Wifi size={14} />
+                  <span className="m-sysmenu-item-text">无线 / USB 副屏与投屏</span>
+                  <span className="m-sysmenu-badge">{lanSync.lan?.status === 'connected' ? '已连接' : lanHost.hostState?.enabled ? `广播中(${lanHost.hostState.peerCount})` : '配对'}</span>
+                </button>
+              )}
+              {window.PRTSUpdate && (
+                <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setHotUpdateOpenSignal(n => n + 1); }}>
+                  <Download size={14} />
+                  <span className="m-sysmenu-item-text">版本与热更新</span>
+                  <span className={`m-sysmenu-badge${hotUpdateSummary?.hasUpdate ? ' is-alert' : ''}`}>{hotUpdateSummary?.label || '检查更新'}</span>
+                </button>
+              )}
+              <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setHelp(true); }}>
+                <CircleHelp size={14} />
+                <span className="m-sysmenu-item-text">使用帮助</span>
               </button>
-            )}
-            <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setHelp(true); }}>
-              <CircleHelp size={15} />
-              <span className="m-sysmenu-item-text">使用帮助</span>
+            </div>
+            <button
+              type="button"
+              className="m-sysmenu-account"
+              onClick={() => { setSysMenuOpen(false); setAuthModalState({ open: true }); }}
+            >
+              <span className="m-sysmenu-avatar"><User size={15} /></span>
+              <span className="m-sysmenu-account-meta">
+                <strong>{plazaSession ? plazaSession.user.nickname : '登录 / 注册社区账号'}</strong>
+                <small>{plazaSession ? plazaSession.user.email : '登录后可提交反馈工单、发表阵容评论'}</small>
+              </span>
             </button>
           </div>
         </section>
@@ -2438,7 +2617,6 @@ export default function MobileApp() {
         </section>
       </div>
     )}
-    {resetPrompt && <div className="m-modal-backdrop"><section className="m-confirm" role="dialog" aria-modal="true" aria-label="开始新局"><h2>开始新的一局？</h2><p>将清空本局 Ban、已抓干员打卡与各方案回合进度（收藏阵容会保留）。</p><div className="m-two-buttons"><button className="m-secondary" onClick={() => setResetPrompt(false)}>继续本局</button><button className="m-primary" onClick={startNewMatch}>开始新局</button></div></section></div>}
     {image && <section className="m-image-modal" role="dialog" aria-modal="true" aria-label={image.title}><header><button className="m-icon-button" aria-label="关闭原图" onClick={() => setImage(null)}><X /></button><strong>{image.title}</strong><button className="m-secondary" onClick={() => setZoom(zoom >= 250 ? 100 : zoom + 50)}>{zoom}%</button></header><div className="m-image-scroll"><img src={image.url} alt={image.title} style={{ width: `${zoom}%`, maxWidth: 'none' }} /></div><p>拖动查看长图 · 点击比例放大 · 支持双指缩放</p></section>}
     <PlazaAuthModal
       open={authModalState.open}

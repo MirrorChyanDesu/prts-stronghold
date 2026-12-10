@@ -66,6 +66,7 @@ export function DarkSelectMenu({
   onChange,
   className = '',
   compact = false,
+  visible = true,
 }: {
   ariaLabel: string;
   value: string;
@@ -73,10 +74,15 @@ export function DarkSelectMenu({
   onChange: (value: string) => void;
   className?: string;
   compact?: boolean;
+  visible?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const activeOption = options.find(opt => opt.value === value) ?? options[0];
+
+  useEffect(() => {
+    if (!visible && open) setOpen(false);
+  }, [open, visible]);
 
   useEscapeLayer(open, ESCAPE_PRIORITY.POPOVER, () => setOpen(false));
 

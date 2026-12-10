@@ -165,6 +165,24 @@
   background: rgba(0, 229, 255, 0.2);
 }
 
+.mumu-top-btn.is-restart {
+  border-color: rgba(255, 230, 0, 0.42);
+  color: var(--mumu-yellow);
+  background: rgba(255, 230, 0, 0.08);
+}
+
+.mumu-top-btn.is-restart:hover:not(:disabled) {
+  border-color: var(--mumu-yellow);
+  background: rgba(255, 230, 0, 0.16);
+}
+
+.mumu-top-btn.is-restart.is-armed,
+.mumu-btn.is-armed {
+  border-color: #ff4d6d;
+  color: #ffffff;
+  background: rgba(255, 77, 109, 0.28);
+}
+
 /* 2. Tactical Tabs (32px) */
 .mumu-tabs {
   flex: none;

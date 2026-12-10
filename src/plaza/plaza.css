@@ -644,6 +644,9 @@ html[data-boot-shown="true"] .wp-boot-overlay .wp-boot-mark-group {
   top: calc(100% + 8px);
   right: 0;
   width: min(318px, calc(100vw - 24px));
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   z-index: 95;
   padding: 6px;
   border-radius: 4px;
@@ -743,13 +746,29 @@ html[data-boot-shown="true"] .wp-boot-overlay .wp-boot-mark-group {
 @media (max-width: 720px) {
   .wp-theme-popover {
     position: fixed;
-    top: 52px;
+    top: calc(env(safe-area-inset-top, 0px) + 86px);
     left: 12px;
     right: 12px;
     width: auto;
     max-width: 340px;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 98px);
     margin-left: auto;
     z-index: 200;
+  }
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-theme-popover {
+    top: calc(env(safe-area-inset-top, 0px) + 92px);
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 104px);
+  }
+}
+
+@media (max-width: 520px) {
+  .wp-theme-popover {
+    top: calc(env(safe-area-inset-top, 0px) + 78px);
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 90px);
+  }
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-theme-popover {
+    top: calc(env(safe-area-inset-top, 0px) + 86px);
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 98px);
   }
 }
 
@@ -5496,7 +5515,16 @@ html[data-motion="off"] .wp-sponsor-sigil {
   }
 }
 
-/* Keep /workshop right operator dock compact under lg/xl eye-care font scales (beats fontScale.css 0,3,2) */
+/* Keep /workshop right operator dock & sticky offsets safe under lg/xl eye-care font scales (beats fontScale.css 0,3,2) */
+html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-topbar {
+  top: 60px;
+}
+
+html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock {
+  top: 120px;
+  height: calc(100vh - 140px);
+}
+
 html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock .we-dock-tabs button {
   white-space: nowrap;
   font-size: 12.5px;
@@ -5512,6 +5540,13 @@ html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock .we-d
 }
 
 @media (max-width: 1220px) {
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-topbar {
+    top: 58px;
+  }
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock {
+    top: 112px;
+    height: calc(100vh - 124px);
+  }
   html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-root .we-readiness-bar {
     font-size: 12px;
     padding: 4px 10px;
@@ -5578,6 +5613,13 @@ html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock .we-d
 @media (max-width: 1119px) {
   .we-topbar { top: 78px; }
   .we-dock { top: 120px; height: calc(100vh - 130px); }
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-topbar {
+    top: 84px;
+  }
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock {
+    top: 136px;
+    height: calc(100vh - 146px);
+  }
   .wp-header { flex-wrap: wrap; padding: 7px 14px; gap: 6px 10px; }
   .wp-header-tools { margin-left: auto; }
   .wp-nav {
@@ -5610,7 +5652,11 @@ html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock .we-d
 
 @media (max-width: 960px) {
   .we-workbench { grid-template-columns: minmax(0, 1fr); }
-  .we-dock { position: static; height: 520px; }
+  .we-dock,
+  html:is([data-font-scale="lg"], [data-font-scale="xl"]) .wp-shell .we-dock {
+    position: static;
+    height: 520px;
+  }
 }
 
 @media (max-width: 720px) {

@@ -1661,6 +1661,9 @@ test('HUD 2.0: installHudOverlay supports dock positioning, companion prefs pers
       mainSent.filter(m => m.channel === 'hud-overlay-action').at(-1)?.payload,
       { type: 'select-comp', compId: 'yan-core' },
     );
+    const newMatchRes = invoke('hud-overlay-action', { type: 'new-match' });
+    assert.equal(newMatchRes.ok, true);
+    assert.deepEqual(actions.at(-1), { type: 'new-match' });
 
     // Extended guide context preserves selectedCompId & bans
     const guideState = invoke('hud-overlay-guide', {

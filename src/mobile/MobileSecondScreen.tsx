@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import type React from 'react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Ban,
@@ -53,16 +53,148 @@ import { formatCovenantChipLabel, formatCovenantChipTitle, visibleSeatCovenants 
 import { computeDeckPoolAlerts } from '../desktop/deckPoolAlerts';
 import { computeMobilePrepReadyState, computePrepReadyState } from '../desktop/hudTelemetryViewModel';
 import { formatModuleBadgeLabel, resolveUniequipModule } from '../data/uniequipModuleMap';
-import { formatMobileBondLabel, formatMobileBondTitle, visibleMobileBonds } from './MobileCapturePanel';
+import { formatMobileBondLabel, formatMobileBondTitle, visibleMobileBonds, type MobileCaptureState } from './MobileCapturePanel';
 import { useDesktopTheme } from '../desktop/desktopTheme';
 import { getThemeChartPalette, PRTS_CHART } from '../desktop/prtsChartKit';
 import { PRODUCT_BRAND } from '../brand/productBrand';
-import type { MobileLanBridgeState } from './MobileLanPanel';
-import { readGuideExtraComp } from './webCompanionModel';
+import type { MobileLanBridgeState, MobileLanPayload } from './MobileLanPanel';
+import { readGuideExtraComp, type WebCompanionOrientationMode } from './webCompanionModel';
 import '../desktop/battleReports.css';
 import './secondScreen.css';
 
 export type SecondScreenTab = 'overview' | 'lineup' | 'deck' | 'rounds' | 'combat';
+export type SecondScreenCombatSub = 'telemetry' | 'boss';
+
+export const SECOND_SCREEN_UI_STORAGE_KEY = 'prts:second-screen-ui:v1';
+
+export interface SecondScreenUiSnapshot {
+  tab: SecondScreenTab;
+  combatSub: SecondScreenCombatSub;
+  matchSig: string;
+  bossRoundPick: number | null;
+  guideRoundOverride: number | null;
+  scrollByTab: Partial<Record<SecondScreenTab, number>>;
+}
+
+const VALID_TABS: readonly SecondScreenTab[] = ['overview', 'lineup', 'deck', 'rounds', 'combat'];
+
+function isValidSecondScreenTab(raw: unknown): raw is SecondScreenTab {
+  return typeof raw === 'string' && (VALID_TABS as readonly string[]).includes(raw);
+}
+
+function normalizeRoundPick(raw: unknown): number | null {
+  if (typeof raw !== 'number' || !Number.isInteger(raw)) return null;
+  return raw >= 1 && raw <= 15 ? raw : null;
+}
+
+function normalizeScrollByTab(raw: unknown): Partial<Record<SecondScreenTab, number>> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const record = raw as Record<string, unknown>;
+  const out: Partial<Record<SecondScreenTab, number>> = {};
+  for (const key of VALID_TABS) {
+    const val = record[key];
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+      out[key] = Math.round(val);
+    }
+  }
+  return out;
+}
+
+export function computeSecondScreenMatchSig(
+  report: BattleReport | null,
+  mobileCapture: MobileCaptureState | null,
+  guide?: MobileLanPayload['guide'] | null,
+): string {
+  if (report) {
+    if (report.match !== null && report.match !== undefined && Number.isFinite(report.match)) {
+      return `report:${report.match}|${report.mode || ''}|${report.self ?? ''}`;
+    }
+    const namesSig = REPORT_SEATS.map(s => report.names[s] || '').join(',');
+    const banSig = [...report.bannedCovenants].sort().join(',');
+    return `report:nomatch|${report.mode || ''}|${report.difficulty || ''}|${report.boss || ''}|${report.self ?? ''}|${namesSig}|${banSig}`;
+  }
+  if (mobileCapture) {
+    const banSig = [...(mobileCapture.bannedCovenants ?? [])].sort().join(',');
+    return `capture:${mobileCapture.matchSerial || 0}|${mobileCapture.selfSeat || 0}|${banSig}`;
+  }
+  if (guide && (guide.selectedCompId || guide.compTitle || (guide.bannedCovenants?.length ?? 0) > 0)) {
+    const banSig = [...(guide.bannedCovenants ?? [])].sort().join(',');
+    return `guide:${guide.selectedCompId || ''}|${guide.compTitle || ''}|${banSig}`;
+  }
+  return '';
+}
+
+function resolveSessionStorage(override?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
+  if (override !== undefined) return override;
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readSecondScreenUiSnapshot(options: {
+  productMode?: 'full' | 'telemetry';
+  matchSig?: string;
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+} = {}): SecondScreenUiSnapshot {
+  const productMode = options.productMode ?? 'full';
+  const currentMatchSig = typeof options.matchSig === 'string' ? options.matchSig : '';
+  const fallback: SecondScreenUiSnapshot = {
+    tab: 'overview',
+    combatSub: 'telemetry',
+    matchSig: currentMatchSig,
+    bossRoundPick: null,
+    guideRoundOverride: null,
+    scrollByTab: {},
+  };
+  const storage = resolveSessionStorage(options.storage);
+  if (!storage) return fallback;
+  try {
+    const rawText = storage.getItem(SECOND_SCREEN_UI_STORAGE_KEY);
+    if (!rawText) return fallback;
+    const parsed = JSON.parse(rawText) as Partial<Record<keyof SecondScreenUiSnapshot, unknown>> | null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fallback;
+    let tab: SecondScreenTab = isValidSecondScreenTab(parsed.tab) ? parsed.tab : 'overview';
+    if (productMode === 'telemetry' && tab === 'lineup') {
+      tab = 'overview';
+    }
+    const combatSub: SecondScreenCombatSub = parsed.combatSub === 'boss' ? 'boss' : 'telemetry';
+    const savedMatchSig = typeof parsed.matchSig === 'string' ? parsed.matchSig : '';
+    const sameMatch = currentMatchSig !== '' && savedMatchSig === currentMatchSig;
+    return {
+      tab,
+      combatSub,
+      matchSig: currentMatchSig || savedMatchSig,
+      bossRoundPick: sameMatch ? normalizeRoundPick(parsed.bossRoundPick) : null,
+      guideRoundOverride: sameMatch ? normalizeRoundPick(parsed.guideRoundOverride) : null,
+      scrollByTab: normalizeScrollByTab(parsed.scrollByTab),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeSecondScreenUiSnapshot(
+  snapshot: SecondScreenUiSnapshot,
+  storageOverride?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+): void {
+  const storage = resolveSessionStorage(storageOverride);
+  if (!storage) return;
+  try {
+    const payload: SecondScreenUiSnapshot = {
+      tab: isValidSecondScreenTab(snapshot.tab) ? snapshot.tab : 'overview',
+      combatSub: snapshot.combatSub === 'boss' ? 'boss' : 'telemetry',
+      matchSig: typeof snapshot.matchSig === 'string' ? snapshot.matchSig : '',
+      bossRoundPick: normalizeRoundPick(snapshot.bossRoundPick),
+      guideRoundOverride: normalizeRoundPick(snapshot.guideRoundOverride),
+      scrollByTab: normalizeScrollByTab(snapshot.scrollByTab),
+    };
+    storage.setItem(SECOND_SCREEN_UI_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota / private mode errors
+  }
+}
 
 const TIER_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'] as const;
 const MOBILE_IMPORTED_COMPS_KEY = 'prts-mobile-imported-comps-v1';
@@ -181,6 +313,7 @@ export function MobileSecondScreen({
   comps,
   extraActions,
   exportButtonLabel = '存战报',
+  orientationMode,
 }: {
   lan: MobileLanBridgeState;
   onDisconnect(): void;
@@ -189,29 +322,208 @@ export function MobileSecondScreen({
   comps?: readonly MetaCompGuide[];
   extraActions?: React.ReactNode;
   exportButtonLabel?: string;
+  orientationMode?: WebCompanionOrientationMode;
 }) {
   const themeId = useDesktopTheme();
   const chart = getThemeChartPalette(themeId);
   const opBarSecondary = themeId === 'ursus' ? '#e06a3b' : chart.blue || PRTS_CHART.blue;
-  const [tab, setTab] = useState<SecondScreenTab>('overview');
-  const [combatSub, setCombatSub] = useState<'telemetry' | 'boss'>('telemetry');
-  const [bossRoundPick, setBossRoundPick] = useState<number | null>(null);
-  const [guideRoundOverride, setGuideRoundOverride] = useState<number | null>(null);
+
+  const report = useMemo<BattleReport | null>(() => {
+    try {
+      return lan.payload?.report ? readBattleReport(lan.payload.report, { assumeCurrentSeason: true }) : null;
+    } catch {
+      return null;
+    }
+  }, [lan.payload?.report]);
+
+  const guide = lan.payload?.guide;
+  const mobileCapture = lan.payload?.mobileCapture ?? null;
+  const matchSig = useMemo(
+    () => computeSecondScreenMatchSig(report, mobileCapture, guide),
+    [report, mobileCapture, guide],
+  );
+  const initialUiRef = useRef<SecondScreenUiSnapshot | null>(null);
+  if (initialUiRef.current === null) {
+    initialUiRef.current = readSecondScreenUiSnapshot({ productMode, matchSig });
+  }
+
+  const [tab, setTab] = useState<SecondScreenTab>(() => initialUiRef.current!.tab);
+  const [combatSub, setCombatSub] = useState<SecondScreenCombatSub>(() => initialUiRef.current!.combatSub);
+  const [bossRoundPick, setBossRoundPick] = useState<number | null>(() => initialUiRef.current!.bossRoundPick);
+  const [guideRoundOverride, setGuideRoundOverride] = useState<number | null>(() => initialUiRef.current!.guideRoundOverride);
   const [fallbackExtraComps, setFallbackExtraComps] = useState<MetaCompGuide[]>([]);
   const [banOpsSheetOpen, setBanOpsSheetOpen] = useState(false);
   const [expandedSeats, setExpandedSeats] = useState<Record<number, boolean>>({});
   const [confirmExit, setConfirmExit] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
   const mainScrollRef = useRef<HTMLElement>(null);
+  const tabScrollRef = useRef<Partial<Record<SecondScreenTab, number>>>({ ...initialUiRef.current!.scrollByTab });
+  const tabRef = useRef<SecondScreenTab>(tab);
+  tabRef.current = tab;
+  const matchSigRef = useRef<string>(matchSig);
+  const hadMatchRef = useRef<boolean>(matchSig !== '');
+  const isRestoringScrollRef = useRef<boolean>(false);
+  const restoreRafRef = useRef<number | null>(null);
+  const scrollSaveTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const exitTimerRef = useRef<number | null>(null);
 
-  useLayoutEffect(() => {
+  const uiStateRef = useRef({
+    tab,
+    combatSub,
+    matchSig,
+    bossRoundPick,
+    guideRoundOverride,
+  });
+  uiStateRef.current = {
+    tab,
+    combatSub,
+    matchSig,
+    bossRoundPick,
+    guideRoundOverride,
+  };
+
+  const persistUiNow = useCallback((nextTab?: SecondScreenTab) => {
+    const cur = uiStateRef.current;
+    if (cur.matchSig === '' && !hadMatchRef.current) {
+      const probe = readSecondScreenUiSnapshot({ productMode, matchSig: '' });
+      const preserved = probe.matchSig
+        ? readSecondScreenUiSnapshot({ productMode, matchSig: probe.matchSig })
+        : probe;
+      writeSecondScreenUiSnapshot({
+        tab: nextTab ?? cur.tab,
+        combatSub: cur.combatSub,
+        matchSig: preserved.matchSig,
+        bossRoundPick: preserved.bossRoundPick,
+        guideRoundOverride: preserved.guideRoundOverride,
+        scrollByTab: tabScrollRef.current,
+      });
+      return;
+    }
+    writeSecondScreenUiSnapshot({
+      tab: nextTab ?? cur.tab,
+      combatSub: cur.combatSub,
+      matchSig: cur.matchSig,
+      bossRoundPick: cur.bossRoundPick,
+      guideRoundOverride: cur.guideRoundOverride,
+      scrollByTab: tabScrollRef.current,
+    });
+  }, [productMode]);
+
+  const selectTab = useCallback((nextTab: SecondScreenTab) => {
+    const normalized: SecondScreenTab = productMode === 'telemetry' && nextTab === 'lineup'
+      ? 'overview'
+      : nextTab;
+    const prevTab = tabRef.current;
+    const el = mainScrollRef.current;
+    if (el && normalized !== prevTab && !isRestoringScrollRef.current) {
+      tabScrollRef.current[prevTab] = Math.max(0, Math.round(el.scrollTop));
+    }
+    if (normalized !== prevTab) {
+      persistUiNow(normalized);
+      setTab(normalized);
+    }
+  }, [persistUiNow, productMode]);
+
+  const restoreTabScroll = useCallback((targetTab: SecondScreenTab) => {
     const el = mainScrollRef.current;
     if (!el) return;
-    el.scrollTop = 0;
+    const targetTop = tabScrollRef.current[targetTab] ?? 0;
+    isRestoringScrollRef.current = true;
+    el.scrollTop = targetTop;
     el.scrollLeft = 0;
-  }, [tab, combatSub]);
+    if (restoreRafRef.current !== null) {
+      window.cancelAnimationFrame(restoreRafRef.current);
+    }
+    restoreRafRef.current = window.requestAnimationFrame(() => {
+      restoreRafRef.current = null;
+      const curEl = mainScrollRef.current;
+      if (curEl) {
+        curEl.scrollTop = tabScrollRef.current[tabRef.current] ?? 0;
+        curEl.scrollLeft = 0;
+      }
+      window.requestAnimationFrame(() => {
+        isRestoringScrollRef.current = false;
+      });
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    restoreTabScroll(tab);
+  }, [tab, orientationMode, restoreTabScroll]);
+
+  useEffect(() => {
+    const el = mainScrollRef.current;
+    if (!el) return;
+    let lastW = Math.round(el.clientWidth);
+    let lastH = Math.round(el.clientHeight);
+
+    const handleStageResize = () => {
+      const nextW = Math.round(el.clientWidth);
+      const nextH = Math.round(el.clientHeight);
+      if (nextW === lastW && nextH === lastH) return;
+      lastW = nextW;
+      lastH = nextH;
+      restoreTabScroll(tabRef.current);
+    };
+
+    const ro = typeof ResizeObserver === 'function'
+      ? new ResizeObserver(() => handleStageResize())
+      : null;
+    ro?.observe(el);
+
+    const stageEl = el.closest('.wc-orient-stage');
+    const mo = stageEl && typeof MutationObserver === 'function'
+      ? new MutationObserver(() => restoreTabScroll(tabRef.current))
+      : null;
+    if (mo && stageEl) {
+      mo.observe(stageEl, {
+        attributes: true,
+        attributeFilter: ['data-orient-mode', 'data-rot'],
+      });
+    }
+
+    return () => {
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }, [restoreTabScroll]);
+
+  useEffect(() => {
+    const prevSig = matchSigRef.current;
+    if (prevSig === matchSig) return;
+    matchSigRef.current = matchSig;
+    if (matchSig !== '') {
+      hadMatchRef.current = true;
+    }
+    if (prevSig === '' && matchSig !== '') {
+      const restored = readSecondScreenUiSnapshot({ productMode, matchSig });
+      setBossRoundPick(restored.bossRoundPick);
+      setGuideRoundOverride(restored.guideRoundOverride);
+      return;
+    }
+    setBossRoundPick(null);
+    setGuideRoundOverride(null);
+  }, [matchSig, productMode]);
+
+  useEffect(() => {
+    persistUiNow();
+  }, [tab, combatSub, matchSig, bossRoundPick, guideRoundOverride, persistUiNow]);
+
+  useEffect(() => {
+    const flushScroll = () => {
+      const el = mainScrollRef.current;
+      if (el && !isRestoringScrollRef.current) {
+        tabScrollRef.current[tabRef.current] = Math.max(0, Math.round(el.scrollTop));
+      }
+      persistUiNow();
+    };
+    window.addEventListener('pagehide', flushScroll);
+    return () => {
+      window.removeEventListener('pagehide', flushScroll);
+      flushScroll();
+    };
+  }, [persistUiNow]);
 
   useEffect(() => {
     if (productMode !== 'full' || (comps && comps.length > 0)) return;
@@ -237,7 +549,7 @@ export function MobileSecondScreen({
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, [comps]);
+  }, [comps, productMode]);
 
   useEffect(() => () => {
     if (noticeTimerRef.current !== null) {
@@ -246,19 +558,15 @@ export function MobileSecondScreen({
     if (exitTimerRef.current !== null) {
       window.clearTimeout(exitTimerRef.current);
     }
+    if (scrollSaveTimerRef.current !== null) {
+      window.clearTimeout(scrollSaveTimerRef.current);
+    }
+    if (restoreRafRef.current !== null) {
+      window.cancelAnimationFrame(restoreRafRef.current);
+    }
   }, []);
   useEscapeLayer(banOpsSheetOpen, ESCAPE_PRIORITY.MODAL, () => setBanOpsSheetOpen(false));
 
-  const report = useMemo<BattleReport | null>(() => {
-    try {
-      return lan.payload?.report ? readBattleReport(lan.payload.report, { assumeCurrentSeason: true }) : null;
-    } catch {
-      return null;
-    }
-  }, [lan.payload?.report]);
-
-  const guide = lan.payload?.guide;
-  const mobileCapture = lan.payload?.mobileCapture ?? null;
   const mobileBoss = mobileCapture?.boss ?? null;
   const mobileBossPlayers = mobileBoss?.players ?? [];
   const isTabletHost = lan.payload?.hostKind === 'android';
@@ -286,9 +594,9 @@ export function MobileSecondScreen({
 
   useEffect(() => {
     if (productMode === 'telemetry' && tab === 'lineup') {
-      setTab('overview');
+      selectTab('overview');
     }
-  }, [productMode, tab]);
+  }, [productMode, tab, selectTab]);
 
   useEffect(() => {
     if (bannedOperators.length === 0) setBanOpsSheetOpen(false);
@@ -503,7 +811,7 @@ export function MobileSecondScreen({
                 className="ms-tab"
                 aria-pressed={tab === item.id}
                 onClick={() => {
-                  setTab(item.id);
+                  selectTab(item.id);
                   if (confirmExit) {
                     setConfirmExit(false);
                     if (exitTimerRef.current !== null) {
@@ -584,7 +892,21 @@ export function MobileSecondScreen({
       </header>
 
       {/* Main Horizontal Viewport Body */}
-      <main className="ms-body" ref={mainScrollRef}>
+      <main
+        className="ms-body"
+        ref={mainScrollRef}
+        onScroll={e => {
+          if (isRestoringScrollRef.current) return;
+          tabScrollRef.current[tabRef.current] = Math.max(0, Math.round(e.currentTarget.scrollTop));
+          if (scrollSaveTimerRef.current !== null) {
+            window.clearTimeout(scrollSaveTimerRef.current);
+          }
+          scrollSaveTimerRef.current = window.setTimeout(() => {
+            scrollSaveTimerRef.current = null;
+            persistUiNow();
+          }, 120);
+        }}
+      >
         <div className="ms-tab-pane" hidden={tab !== 'overview'}>
           <div className="ms-overview-grid">
             {/* Left Column: Current Tactical Guide (full) or Live Telemetry Summary (telemetry) + Live Combat / Standby Radar */}
@@ -726,11 +1048,11 @@ export function MobileSecondScreen({
                   </p>
                   <div className="ms-standby-shortcuts">
                     {productMode === 'full' && (
-                      <button type="button" className="ms-quick-btn" onClick={() => setTab('lineup')}>
+                      <button type="button" className="ms-quick-btn" onClick={() => selectTab('lineup')}>
                         <BookOpen size={13} />先看当前阵容路线
                       </button>
                     )}
-                    <button type="button" className="ms-quick-btn" onClick={() => setTab('deck')}>
+                    <button type="button" className="ms-quick-btn" onClick={() => selectTab('deck')}>
                       <Layers size={13} />查看当局牌库
                     </button>
                   </div>
@@ -739,7 +1061,7 @@ export function MobileSecondScreen({
                 <section className="ms-card">
                   <header className="ms-card-head">
                     <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>实时伤害排行</span>
-                    <button type="button" className="ms-link-btn" onClick={() => setTab('combat')}>
+                    <button type="button" className="ms-link-btn" onClick={() => selectTab('combat')}>
                       完整曲线 →
                     </button>
                   </header>
@@ -778,7 +1100,7 @@ export function MobileSecondScreen({
                 <MobileBossPlayersCard
                   boss={mobileBoss}
                   headerAction={
-                    <button type="button" className="ms-link-btn" onClick={() => setTab('combat')}>
+                    <button type="button" className="ms-link-btn" onClick={() => selectTab('combat')}>
                       完整明细 →
                     </button>
                   }
@@ -787,7 +1109,7 @@ export function MobileSecondScreen({
                 <section className="ms-card">
                   <header className="ms-card-head">
                     <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>R{liveRound} 本波出怪预告</span>
-                    <button type="button" className="ms-link-btn" onClick={() => setTab('rounds')}>
+                    <button type="button" className="ms-link-btn" onClick={() => selectTab('rounds')}>
                       战报明细 →
                     </button>
                   </header>
@@ -929,7 +1251,7 @@ export function MobileSecondScreen({
                     <section className="ms-card ms-pool-glance">
                       <header className="ms-card-head">
                         <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>当局牌池速览</span>
-                        <button type="button" className="ms-link-btn" onClick={() => setTab('deck')}>
+                        <button type="button" className="ms-link-btn" onClick={() => selectTab('deck')}>
                           概率计算器 →
                         </button>
                       </header>
@@ -984,10 +1306,10 @@ export function MobileSecondScreen({
                     进入对局后将自动展开四席实时血量、本数、漏怪与协防兜底记录、当局共享牌池概率及首领伤害剖析。
                   </p>
                   <div className="ms-standby-shortcuts">
-                    <button type="button" className="ms-quick-btn" onClick={() => setTab('rounds')}>
+                    <button type="button" className="ms-quick-btn" onClick={() => selectTab('rounds')}>
                       <Activity size={13} />战报兜底矩阵
                     </button>
-                    <button type="button" className="ms-quick-btn" onClick={() => setTab('combat')}>
+                    <button type="button" className="ms-quick-btn" onClick={() => selectTab('combat')}>
                       <Swords size={13} />伤害与首领剖析
                     </button>
                   </div>
@@ -1235,7 +1557,7 @@ export function MobileSecondScreen({
               report={report ?? undefined}
               seat={selfSeat}
               live={!reportEnded && lan.status === 'connected'}
-              onPreview={() => setTab('overview')}
+              onPreview={() => selectTab('overview')}
             />
           </div>
         </div>
@@ -1272,7 +1594,7 @@ export function MobileSecondScreen({
                 seat={selfSeat}
                 number={bossRound}
                 onRound={setBossRoundPick}
-                onPreview={() => setTab('overview')}
+                onPreview={() => selectTab('overview')}
                 reference={leader && (
                   <LeaderInlineBar
                     encounter={leader}

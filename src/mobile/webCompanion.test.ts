@@ -1,12 +1,39 @@
 // 青逝痕 Tenkinoko 制作
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { META_COMPS } from '../data/strongholdData';
+import type { BattleReport } from '../desktop/battleReportData';
 import type { LanSyncBridge, LanSyncState } from '../desktop/battleReports';
 import { getLanSyncMenuPresentation, LanSyncDialog } from '../desktop/LanSyncDialog';
 import { encodeQrCode } from '../shared/qrCode';
+import type { MobileCaptureState } from './MobileCapturePanel';
+import type { MobileLanBridgeState } from './MobileLanPanel';
+
+const assetHook = `
+const ASSET_EXTS = ['.css', '.webp', '.png', '.jpg', '.jpeg', '.svg', '.woff2'];
+export async function load(url, context, nextLoad) {
+  const cleanUrl = url.split('?')[0];
+  if (cleanUrl.endsWith('.css')) {
+    return { format: 'module', shortCircuit: true, source: 'export default {};' };
+  }
+  if (ASSET_EXTS.some(ext => cleanUrl.endsWith(ext))) {
+    return { format: 'module', shortCircuit: true, source: 'export default ' + JSON.stringify(cleanUrl) + ';' };
+  }
+  return nextLoad(url, context);
+}
+`;
+register(`data:text/javascript;base64,${Buffer.from(assetHook, 'utf8').toString('base64')}`, import.meta.url);
+
+const {
+  MobileSecondScreen,
+  SECOND_SCREEN_UI_STORAGE_KEY,
+  computeSecondScreenMatchSig,
+  readSecondScreenUiSnapshot,
+  writeSecondScreenUiSnapshot,
+} = await import('./MobileSecondScreen');
 import {
   PRTS_COMPANION_FLAG_GZIP,
   PRTS_COMPANION_FLAG_RAW,
@@ -726,4 +753,222 @@ test('getLanSyncMenuPresentation and LanSyncDialog support dual-mode LAN + Cross
   assert.ok(cloudFallbackHtml.includes('跨网加密同步运行中（已连 2 台 · HTTPS 兼容通道）'));
   assert.ok(cloudFallbackHtml.includes('d-warning d-lan-error'));
   assert.ok(cloudFallbackHtml.includes('实时通道受限，已自动切入 HTTPS 兼容通道'));
+});
+
+function createMemoryStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
+  const map = new Map<string, string>();
+  return {
+    getItem(key: string) {
+      return map.has(key) ? map.get(key)! : null;
+    },
+    setItem(key: string, value: string) {
+      map.set(key, String(value));
+    },
+    removeItem(key: string) {
+      map.delete(key);
+    },
+  };
+}
+
+function makeStubReport(overrides: Partial<BattleReport> = {}): BattleReport {
+  return {
+    match: 101,
+    current: 8,
+    self: 1,
+    selfBySettlement: false,
+    selfManual: false,
+    mode: 'mode_multi_normal',
+    difficulty: '险境模拟',
+    boss: 'enemy_9013_acstmk',
+    hiddenBoss: '',
+    bossRounds: [10, 15],
+    bannedCovenants: ['精准'],
+    bannedOperators: [],
+    bannedCharIds: [],
+    defeatedBossRounds: [],
+    names: { 1: '博士A', 2: '博士B', 3: '博士C', 4: '博士D' },
+    hp: { 1: 20, 2: 18, 3: 15, 4: 12 },
+    eliminated: {},
+    bondStackCurves: [],
+    rounds: [],
+    preview: [],
+    lineups: {},
+    deckPool: null,
+    telemetry: null,
+    ...overrides,
+  };
+}
+
+test('MobileSecondScreen UI state persistence restores tab/combatSub/scrollByTab and scopes round picks to matchSig', () => {
+  assert.equal(SECOND_SCREEN_UI_STORAGE_KEY, 'prts:second-screen-ui:v1');
+
+  const storage = createMemoryStorage();
+  const reportA = makeStubReport({ match: 101 });
+  const reportB = makeStubReport({ match: 102 });
+  const sigA = computeSecondScreenMatchSig(reportA, null, null);
+  const sigB = computeSecondScreenMatchSig(reportB, null, null);
+  assert.notEqual(sigA, '');
+  assert.notEqual(sigA, sigB);
+
+  // Fallback when report.match is null still distinguishes matches by boss/names/bans
+  const noMatch1 = computeSecondScreenMatchSig(makeStubReport({ match: null, boss: 'boss_1' }), null, null);
+  const noMatch2 = computeSecondScreenMatchSig(makeStubReport({ match: null, boss: 'boss_2' }), null, null);
+  assert.notEqual(noMatch1, noMatch2);
+
+  // MobileCapture fallback when report is absent
+  const captureFixture: MobileCaptureState = {
+    running: true,
+    status: 'running',
+    message: '',
+    packets: 10,
+    messages: 5,
+    matchSerial: 7,
+    round: 3,
+    phase: 'prep',
+    selfSeat: 2,
+    selfHp: 20,
+    bossHp: 0,
+    bossTotalDamage: 0,
+    bansConfirmed: true,
+    bannedCovenants: ['精准', '远见'],
+    bannedOperators: [],
+    forecastRound: 3,
+    forecastEnemies: [],
+    forecastText: '',
+    leak: { round: 3, totalLeaks: 0, assistKills: 0, uncoveredLeaks: 0, summary: '', enemies: [] },
+    seats: [],
+    updatedAt: 1730000000000,
+  };
+  const capSig = computeSecondScreenMatchSig(null, captureFixture, null);
+  assert.ok(capSig.startsWith('capture:7|2|'));
+  assert.equal(computeSecondScreenMatchSig(null, null, null), '');
+
+  writeSecondScreenUiSnapshot({
+    tab: 'combat',
+    combatSub: 'boss',
+    matchSig: sigA,
+    bossRoundPick: 10,
+    guideRoundOverride: 12,
+    scrollByTab: {
+      overview: 180,
+      lineup: 420.7,
+      combat: 260,
+    },
+  }, storage);
+
+  // 1. Same match reconnect/rotation restores tab, combatSub, scrollByTab, bossRoundPick, and guideRoundOverride
+  const sameMatchRestored = readSecondScreenUiSnapshot({ productMode: 'full', matchSig: sigA, storage });
+  assert.deepEqual(sameMatchRestored, {
+    tab: 'combat',
+    combatSub: 'boss',
+    matchSig: sigA,
+    bossRoundPick: 10,
+    guideRoundOverride: 12,
+    scrollByTab: {
+      overview: 180,
+      lineup: 421,
+      combat: 260,
+    },
+  });
+
+  // 2. New match (different matchSig) auto-clears bossRoundPick & guideRoundOverride while keeping tab/combatSub/scrollByTab
+  const nextMatchRestored = readSecondScreenUiSnapshot({ productMode: 'full', matchSig: sigB, storage });
+  assert.deepEqual(nextMatchRestored, {
+    tab: 'combat',
+    combatSub: 'boss',
+    matchSig: sigB,
+    bossRoundPick: null,
+    guideRoundOverride: null,
+    scrollByTab: {
+      overview: 180,
+      lineup: 421,
+      combat: 260,
+    },
+  });
+
+  // 3. Telemetry mode clamps 'lineup' back to 'overview' and sanitizes invalid/negative values
+  storage.setItem(SECOND_SCREEN_UI_STORAGE_KEY, JSON.stringify({
+    tab: 'lineup',
+    combatSub: 'unexpected',
+    matchSig: sigA,
+    bossRoundPick: 99,
+    guideRoundOverride: 0,
+    scrollByTab: {
+      overview: -12,
+      deck: 305,
+      rounds: Number.NaN,
+    },
+  }));
+  const sanitized = readSecondScreenUiSnapshot({ productMode: 'telemetry', matchSig: sigA, storage });
+  assert.deepEqual(sanitized, {
+    tab: 'overview',
+    combatSub: 'telemetry',
+    matchSig: sigA,
+    bossRoundPick: null,
+    guideRoundOverride: null,
+    scrollByTab: {
+      deck: 305,
+    },
+  });
+
+  // 4. Malformed JSON falls back cleanly without throwing
+  storage.setItem(SECOND_SCREEN_UI_STORAGE_KEY, '{broken-json');
+  assert.deepEqual(readSecondScreenUiSnapshot({ productMode: 'full', matchSig: sigA, storage }), {
+    tab: 'overview',
+    combatSub: 'telemetry',
+    matchSig: sigA,
+    bossRoundPick: null,
+    guideRoundOverride: null,
+    scrollByTab: {},
+  });
+
+  // 5. MobileSecondScreen SSR renders cleanly with orientationMode prop and restores sessionStorage tab on mount
+  const prevSession = globalThis.sessionStorage;
+  const mockGlobalStorage = createMemoryStorage();
+  writeSecondScreenUiSnapshot({
+    tab: 'combat',
+    combatSub: 'boss',
+    matchSig: '',
+    bossRoundPick: null,
+    guideRoundOverride: null,
+    scrollByTab: { combat: 140 },
+  }, mockGlobalStorage);
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    value: mockGlobalStorage,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    const lanState: MobileLanBridgeState = {
+      active: true,
+      status: 'connected',
+      host: '192.168.124.65',
+      port: 39527,
+      error: '',
+      lastSyncAt: Date.now(),
+      peerProduct: 'PRTS Stronghold',
+      payload: {
+        seq: 1,
+        at: Date.now(),
+        product: 'stronghold',
+        productName: 'PRTS Stronghold',
+        guide: { currentRound: 8, bannedCovenants: [] },
+      },
+    };
+    const html = renderToStaticMarkup(
+      createElement(MobileSecondScreen, {
+        lan: lanState,
+        onDisconnect: () => {},
+        orientationMode: 'landscape-ccw',
+      }),
+    );
+    assert.ok(html.includes('aria-pressed="true"'));
+    assert.ok(html.includes('Boss 伤害剖析'));
+  } finally {
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      value: prevSession,
+      configurable: true,
+      writable: true,
+    });
+  }
 });

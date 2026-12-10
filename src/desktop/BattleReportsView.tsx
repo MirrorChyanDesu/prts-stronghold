@@ -43,7 +43,20 @@ const TAB_ICONS = { rounds: Activity, deck: Layers, telemetry: BarChart3, boss: 
 const shortStatus: Record<ReportStatus, string> = { starting: '启动中', waiting: '等待游戏', connecting: '等待对局',
   listening: '采集中', permission: '需要权限', paused: '已暂停', unavailable: '采集不可用', incompatible: '数据未识别', failed: '启动失败' };
 const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
-type Tab = keyof typeof TABS;
+export type SharedReportTab = keyof typeof TABS;
+type Tab = SharedReportTab;
+export interface SharedReportViewState {
+  openedKey: string | null;
+  setOpenedKey: React.Dispatch<React.SetStateAction<string | null>>;
+  tab: SharedReportTab;
+  setTab: React.Dispatch<React.SetStateAction<SharedReportTab>>;
+  perspective: { key: string; seat: ReportSeat } | null;
+  setPerspective: React.Dispatch<React.SetStateAction<{ key: string; seat: ReportSeat } | null>>;
+  bossFilter: { key: string; round: number } | null;
+  setBossFilter: React.Dispatch<React.SetStateAction<{ key: string; round: number } | null>>;
+  previewFilter: { key: string; round: PreviewRoundFilter } | null;
+  setPreviewFilter: React.Dispatch<React.SetStateAction<{ key: string; round: PreviewRoundFilter } | null>>;
+}
 
 const ReportTabPanel = React.memo(
   function ReportTabPanel({ active, children }: { active: boolean; children: React.ReactNode }) {
@@ -79,6 +92,7 @@ function BattleReportsViewInner({
   onCloneLineupSaved,
   onCloneLineupEdit,
   shared,
+  sharedView,
 }: {
   api: BattleReportsBridge;
   visible: boolean;
@@ -105,6 +119,7 @@ function BattleReportsViewInner({
     failureReason?: string;
     restarting?: boolean;
   };
+  sharedView?: SharedReportViewState;
 }) {
   const [hasOpened, setHasOpened] = useState(visible);
   useEffect(() => {
@@ -113,28 +128,44 @@ function BattleReportsViewInner({
   const [localRecords, setLocalRecords] = useState<ReportRecords>({ history: [] });
   const localStorageCtrl = useReportPersistence({ records: localRecords, setRecords: setLocalRecords, disabled: Boolean(shared) });
   const storage = shared?.storage ?? localStorageCtrl;
-  const [openedKey, setOpenedKey] = useState<string | null>(null);
+  const [localOpenedKey, setLocalOpenedKey] = useState<string | null>(null);
+  const openedKey = sharedView ? sharedView.openedKey : localOpenedKey;
+  const setOpenedKey = sharedView ? sharedView.setOpenedKey : setLocalOpenedKey;
   const [domainMode, setDomainMode] = useState<'match' | 'career'>('match');
-  const [tab, setTab] = useState<Tab>('rounds');
-  const [previewFilter, setPreviewFilter] = useState<{ key: string; round: PreviewRoundFilter } | null>(null);
+  const [localTab, setLocalTab] = useState<Tab>('rounds');
+  const tab = sharedView ? sharedView.tab : localTab;
+  const setTab = sharedView ? sharedView.setTab : setLocalTab;
+  const [localPreviewFilter, setLocalPreviewFilter] = useState<{ key: string; round: PreviewRoundFilter } | null>(null);
+  const previewFilter = sharedView ? sharedView.previewFilter : localPreviewFilter;
+  const setPreviewFilter = sharedView ? sharedView.setPreviewFilter : setLocalPreviewFilter;
   const [localStatus, setLocalStatus] = useState<ReportStatus>('starting');
   const [localFailureReason, setLocalFailureReason] = useState('');
   const [localRestarting, setLocalRestarting] = useState(false);
   const [localNpcapInstalled, setLocalNpcapInstalled] = useState<boolean | undefined>(undefined);
   const [localNpcapInstall, setLocalNpcapInstall] = useState<NpcapInstallState | undefined>(undefined);
-  const [perspective, setPerspective] = useState<{ key: string; seat: ReportSeat } | null>(null);
-  const [bossFilter, setBossFilter] = useState<{ key: string; round: number } | null>(null);
+  const [localPerspective, setLocalPerspective] = useState<{ key: string; seat: ReportSeat } | null>(null);
+  const perspective = sharedView ? sharedView.perspective : localPerspective;
+  const setPerspective = sharedView ? sharedView.setPerspective : setLocalPerspective;
+  const [localBossFilter, setLocalBossFilter] = useState<{ key: string; round: number } | null>(null);
+  const bossFilter = sharedView ? sharedView.bossFilter : localBossFilter;
+  const setBossFilter = sharedView ? sharedView.setBossFilter : setLocalBossFilter;
   const [exported, setExported] = useState<ReportSummary | null>(null);
   const [cloneOpen, setCloneOpen] = useState(false);
+  useEffect(() => {
+    if (!visible) {
+      setExported(null);
+      setCloneOpen(false);
+    }
+  }, [visible]);
   const [r1GuardDismissedKey, setR1GuardDismissedKey] = useState<string | null>(null);
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<Tab>>(() => new Set<Tab>([tab]));
-  const prevLiveKeyRef = useRef<string | undefined>(undefined);
   const reportPageRef = useRef<HTMLElement>(null);
   const reportBodyRef = useRef<HTMLDivElement>(null);
   const tabScrollTopRef = useRef<Partial<Record<Tab, { page: number; body: number }>>>({});
 
   const records = shared ? shared.records : localRecords;
   const setRecords = shared ? shared.setRecords : setLocalRecords;
+  const prevLiveKeyRef = useRef<string | undefined>(records.live?.key);
   const careerLedger = useCareerLedger({ records, storageDir: storage.config?.dir });
   const availableReportIds = useMemo(() => {
     const ids = new Set<string>();
@@ -311,6 +342,7 @@ function BattleReportsViewInner({
         <DarkSelectMenu
           className="d-match-select"
           ariaLabel="选择对局"
+          visible={visible}
           value={entry && entry.key !== records.live?.key ? entry.key : ''}
           options={[
             {
@@ -324,7 +356,7 @@ function BattleReportsViewInner({
               sublabel: [dateTime.format(item.seenAt), item.report.difficulty].filter(Boolean).join(' · '),
             })),
           ]}
-          onChange={next => openRecord(next || null)}
+          onChange={next => openRecord(next || null, activeTab)}
         />
         <ReportStorageButton storage={storage} history={records.history} onSelect={k => openRecord(k)} />
         <span className="d-export-trigger" title={canExport ? undefined : exportReason} tabIndex={canExport ? undefined : 0}

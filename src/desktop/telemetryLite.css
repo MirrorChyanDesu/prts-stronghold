@@ -1270,3 +1270,25 @@ html[data-merged-titlebar="1"] .lite-tools {
     align-self: center;
   }
 }
+
+/* 460px 窄轨 / 窄容器下系统菜单固定贴右内收，落在第二行工具栏下方，不遮挡菜单按钮且不向左溢出裁切 */
+.lite-app[data-window-mode="rail"] .d-sysmenu-popover {
+  position: fixed;
+  top: 66px;
+  right: 8px;
+  left: auto;
+  width: min(296px, calc(100vw - 16px));
+  max-height: calc(100vh - 76px);
+  z-index: 120;
+}
+@container lite (max-width: 620px) {
+  .d-sysmenu-popover {
+    position: fixed;
+    top: 66px;
+    right: 8px;
+    left: auto;
+    width: min(296px, calc(100vw - 16px));
+    max-height: calc(100vh - 76px);
+    z-index: 120;
+  }
+}

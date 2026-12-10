@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, Search, Share2, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Heart, Map as MapIcon, Maximize2, Pencil, RotateCcw, Search, Share2, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { shouldConfirmRestart, useInlineRestartGuard } from '../shared/useInlineRestartGuard';
 import { ALL_CORE_COVENANT_NAMES, TRANSFER_ITEM_RECIPES, type MetaCompGuide, type TransferItemRecipe } from '../data/strongholdData';
 import { CURRENT_SEQUENCE_ID, resolveCompSequence } from '../data/seasonCatalog';
 import { evaluateCompUnderBans, getRecommendedPaceForRound, matchesCovenantQuery, normalizeBanOperatorName, type BanPickState, type CompBanEvaluation } from '../utils/tacticalLogic';
@@ -169,9 +170,10 @@ interface Props {
   onCommentCountChange?(compId: string, count: number): void;
   shopOverlay?: ShopOverlayBarState;
   isPreviewMode?: boolean;
+  onNewMatch?(): void;
 }
 
-export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = true, comp, evaluations, evaluation: precomputedEvaluation, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '全局思路', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange, shopOverlay, isPreviewMode = false }: Props) {
+export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = true, comp, evaluations, evaluation: precomputedEvaluation, bans, round, liveRound, liveReport = null, autoFollowRound, onToggleAutoFollow, onRound, onSelectComp, onBack, onOpenImage, onTransfers, customMapPositions, onEditWorkshop, onDeleteOnline, defaultTab = '全局思路', isFavorite = false, onToggleFavorite, isLiked = false, onToggleLike, plazaSession = null, onRequireAuth, onCommentCountChange, shopOverlay, isPreviewMode = false, onNewMatch }: Props) {
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
@@ -179,6 +181,29 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
   const [operator, setOperator] = useState<GuideOperator | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [switcherQuery, setSwitcherQuery] = useState('');
+  const guideRestartGuard = useInlineRestartGuard({
+    needsConfirm: shouldConfirmRestart({
+      round,
+      hasSelectedComp: true,
+      hasBans: bans.bannedCovenants.length > 0 || bans.bannedOperators.length > 0,
+      isLiveMatch: Boolean(liveReport),
+    }),
+    confirmWindowMs: 2400,
+    onRestart: () => {
+      setSwitcherOpen(false);
+      setDialog(null);
+      setOperator(null);
+      onNewMatch?.();
+    },
+  });
+  useEffect(() => {
+    if (!active) {
+      setSwitcherOpen(false);
+      setDialog(null);
+      setOperator(null);
+      guideRestartGuard.cancel();
+    }
+  }, [active, guideRestartGuard.cancel]);
   const [tab, setTab] = useState<GuideTab>(() => resolveGuideTab(defaultTab));
   const [hasVisitedComments, setHasVisitedComments] = useState(() => resolveGuideTab(defaultTab) === '阵容评论');
   const [refTab, setRefTab] = useState<'map' | 'image'>('map');
@@ -575,6 +600,18 @@ export const DesktopCompGuide = React.memo(function DesktopCompGuide({ active = 
     <header className="d-guide-header d-panel">
       {!isPreviewMode && (
         <button data-testid="back-to-ban-select" className="d-button" title="返回列表 (Esc / 鼠标侧键)" onClick={onBack}><ArrowLeft size={15} />返回</button>
+      )}
+      {!isPreviewMode && onNewMatch && (
+        <button
+          type="button"
+          data-testid="guide-new-match"
+          className={`d-button d-small d-inline-restart-btn${guideRestartGuard.armed ? ' is-armed' : ''}`}
+          title={guideRestartGuard.armed ? '2.4 秒内再次点击确认重新开局' : '免返回选阵页，原地重新开局'}
+          onClick={guideRestartGuard.trigger}
+        >
+          <RotateCcw size={13} />
+          <span>{guideRestartGuard.armed ? '确认重开' : '新局'}</span>
+        </button>
       )}
       <div className="d-guide-title">
         <h1 title={titleText || '未命名草稿'} className={titleText ? undefined : 'd-guide-placeholder'}>

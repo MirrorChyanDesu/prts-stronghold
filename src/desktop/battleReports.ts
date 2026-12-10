@@ -125,7 +125,7 @@ export type HudScale = 'sm' | 'md' | 'lg';
 export type HudPeekKey = 'both' | 'tilde' | 'alt' | 'off';
 
 export interface HudOverlayAction {
-  type: 'select-comp' | 'set-round' | 'scan-covenant' | 'toggle-shop-frame';
+  type: 'select-comp' | 'set-round' | 'scan-covenant' | 'toggle-shop-frame' | 'new-match';
   compId?: string;
   round?: number;
   enabled?: boolean;

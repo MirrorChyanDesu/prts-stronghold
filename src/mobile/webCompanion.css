@@ -97,15 +97,18 @@ html[data-wc-active="true"] .wc-orient-stage[data-rot="ccw"] .ms-body {
 }
 
 .wc-orient-stage .wc-appear-sheet {
-  width: min(460px, calc(var(--wc-stage-w, 100dvw) - 24px));
-  max-width: calc(var(--wc-stage-w, 100dvw) - 24px);
-  max-height: calc(var(--wc-stage-h, 100dvh) - 24px);
+  width: min(460px, calc(var(--wc-stage-w, 100dvw) - 20px));
+  max-width: calc(var(--wc-stage-w, 100dvw) - 20px);
+  max-height: calc(var(--wc-stage-h, 100dvh) - 16px);
 }
 
 .wc-orient-stage[data-rot="cw"] .wc-appear-body,
 .wc-orient-stage[data-rot="ccw"] .wc-appear-body {
-  padding: 9px 11px;
-  gap: 9px;
+  max-height: min(100%, calc(var(--wc-stage-h, 100dvh) - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px;
+  gap: 8px;
 }
 
 .wc-orient-stage .ms-ban-ops-sheet,
@@ -586,13 +589,13 @@ html[data-wc-active="true"] .ms-root .ms-actions .ms-act-btn.wc-orient-trigger {
   z-index: 70;
   display: grid;
   place-items: center;
-  padding: 14px;
+  padding: 8px;
   background: rgba(4, 7, 13, 0.72);
 }
 
 .wc-appear-sheet {
-  width: min(440px, 100%);
-  max-height: 86dvh;
+  width: min(460px, 100%);
+  max-height: min(88dvh, calc(var(--wc-stage-h, 100dvh) - 16px));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   border: 1px solid var(--tt-line, #2d3848);
@@ -608,7 +611,7 @@ html[data-wc-active="true"] .ms-root .ms-actions .ms-act-btn.wc-orient-trigger {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 12px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--tt-line, #242d3a);
   background: var(--tt-elevated, #161d28);
 }
@@ -617,24 +620,27 @@ html[data-wc-active="true"] .ms-root .ms-actions .ms-act-btn.wc-orient-trigger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .wc-appear-body {
-  padding: 12px;
+  min-height: 0;
+  max-height: min(100%, calc(var(--wc-stage-h, 100dvh) - 16px));
+  padding: 10px 12px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
-  gap: 12px;
+  gap: 9px;
 }
 
 .wc-appear-group {
   display: grid;
-  gap: 7px;
+  gap: 5px;
 }
 
 .wc-appear-group > small,
 .wc-appear-group-head > small {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--tt-text-sec, #94a3b8);
 }
@@ -663,27 +669,42 @@ html[data-wc-active="true"] .ms-root .ms-actions .ms-act-btn.wc-orient-trigger {
 .wc-follow-chip.is-active {
   border-color: var(--tt-accent, #d8bf4b);
   color: var(--tt-accent, #ebd65c);
+  background: var(--tt-accent-soft, rgba(216, 191, 75, 0.14));
 }
 
 .wc-theme-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .wc-theme-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 4px 10px;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 5px;
   border: 1px solid var(--tt-line, #2b3545);
   background: var(--tt-elevated, #151b24);
   color: var(--tt-text, #dce4ee);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 650;
   border-radius: 2px;
+  white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
+}
+
+.wc-theme-btn .d-theme-swatch {
+  flex: none;
+}
+
+.wc-theme-btn span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wc-theme-btn.is-current {
@@ -691,19 +712,18 @@ html[data-wc-active="true"] .ms-root .ms-actions .ms-act-btn.wc-orient-trigger {
   background: var(--tt-accent-soft, rgba(216, 191, 75, 0.14));
 }
 
-.wc-orient-grid,
-.wc-font-grid {
+.wc-orient-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
 }
 
-.wc-orient-btn,
-.wc-font-btn {
+.wc-orient-btn {
   display: grid;
   justify-items: center;
-  gap: 2px;
-  padding: 6px 6px;
+  gap: 1px;
+  min-width: 0;
+  padding: 5px 6px;
   border: 1px solid var(--tt-line, #2b3545);
   background: var(--tt-elevated, #151b24);
   color: var(--tt-text, #dce4ee);
@@ -711,15 +731,41 @@ html[data-wc-active="true"] .ms-root .ms-actions .ms-act-btn.wc-orient-trigger {
   cursor: pointer;
 }
 
+.wc-font-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--tt-line, #2b3545);
+  border-radius: 2px;
+  background: var(--tt-canvas, #0b0e14);
+}
+
+.wc-font-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--tt-text, #dce4ee);
+  border-radius: 2px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 .wc-orient-btn strong,
 .wc-font-btn strong {
-  font-size: 12px;
+  font-size: 11.5px;
   white-space: nowrap;
 }
 
 .wc-orient-btn small,
 .wc-font-btn small {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--tt-text-sec, #94a3b8);
   font-family: var(--font-mono);
   white-space: nowrap;

@@ -448,11 +448,13 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-item {
   color: var(--mtt-text);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-theme-seg,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-font-seg,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .m-season-seg {
   background: var(--mtt-canvas);
   border-color: var(--mtt-line);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-theme-seg button,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-font-seg button,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .m-season-seg button {
   color: var(--mtt-text-sec);
 }
@@ -463,6 +465,26 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .m-season-seg button.is-a
 html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-avatar {
   background: var(--mtt-accent-soft);
   border-color: var(--mtt-accent-border);
+  color: var(--mtt-accent);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-restart-btn {
+  border-color: var(--mtt-cta);
+  background: var(--mtt-cta-soft);
+  color: var(--mtt-cta);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-restart-btn.is-armed,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-ov-tool-btn.m-ov-restart-btn.is-armed,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-workbar-restart-btn.is-armed,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-guide-top-btn.is-armed,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .mlite-top-btn.is-restart.is-armed {
+  border-color: var(--mtt-danger);
+  background: var(--mtt-danger-soft);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(255, 92, 92, 0.42);
+}
+html:is([data-theme="protocol"], [data-theme="ursus"]) .m-sysmenu-swap-btn {
+  border-color: var(--mtt-accent-border);
+  background: var(--mtt-accent-soft);
   color: var(--mtt-accent);
 }
 html:is([data-theme="protocol"], [data-theme="ursus"]) .m-share-btn {
@@ -1154,6 +1176,26 @@ html[data-theme="endfield"] .m-sysmenu-avatar {
   border-color: rgba(255, 230, 0, 0.45);
   color: #ffe600;
 }
+html[data-theme="endfield"] .m-sysmenu-restart-btn {
+  border-color: rgba(255, 230, 0, 0.72);
+  background: rgba(255, 230, 0, 0.16);
+  color: #ffe600;
+}
+html[data-theme="endfield"] .m-sysmenu-restart-btn.is-armed,
+html[data-theme="endfield"] .m-ov-tool-btn.m-ov-restart-btn.is-armed,
+html[data-theme="endfield"] .m-workbar-restart-btn.is-armed,
+html[data-theme="endfield"] .m-guide-top-btn.is-armed,
+html[data-theme="endfield"] .mlite-top-btn.is-restart.is-armed {
+  border-color: #ff5c5c;
+  background: rgba(220, 38, 38, 0.34);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(255, 92, 92, 0.45);
+}
+html[data-theme="endfield"] .m-sysmenu-swap-btn {
+  border-color: #363d4a;
+  background: #1a1d23;
+  color: #f3f4f6;
+}
 html[data-theme="endfield"] .m-sysmenu-theme-seg,
 html[data-theme="endfield"] .m-sysmenu-font-seg,
 html[data-theme="endfield"] .m-season-seg {
@@ -1164,6 +1206,18 @@ html[data-theme="endfield"] .m-sysmenu-theme-seg button,
 html[data-theme="endfield"] .m-sysmenu-font-seg button,
 html[data-theme="endfield"] .m-season-seg button {
   color: #9ca3af;
+}
+html[data-theme="endfield"] .m-sysmenu-theme-seg button.is-active {
+  background: #ffe600;
+  border-color: #ffe600;
+  color: #0b0d11;
+}
+html[data-theme="endfield"] .m-sysmenu-font-seg button.is-active {
+  color: #ffe600;
+}
+html[data-theme="endfield"] .m-sysmenu-font-seg button.is-active strong,
+html[data-theme="endfield"] .m-sysmenu-font-seg button.is-active small {
+  color: inherit;
 }
 html[data-theme="endfield"] .m-sysmenu-badge {
   background: rgba(255, 255, 255, 0.08);

@@ -226,8 +226,10 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
       : null;
     const display = ref ? screen.getDisplayMatching(ref) : screen.getPrimaryDisplay();
     const wa = display.workArea;
-    const width = Math.max(desktop.minWidth, Math.min(wa.width, ref ? ref.width : fallbackW));
-    const height = Math.max(desktop.minHeight, Math.min(wa.height, ref ? ref.height : fallbackH));
+    const safeMinW = Math.min(desktop.minWidth, wa.width);
+    const safeMinH = Math.min(desktop.minHeight, wa.height);
+    const width = Math.max(safeMinW, Math.min(wa.width, ref ? ref.width : fallbackW));
+    const height = Math.max(safeMinH, Math.min(wa.height, ref ? ref.height : fallbackH));
     const x = ref ? Math.max(wa.x, Math.min(wa.x + wa.width - width, ref.x)) : Math.round(wa.x + (wa.width - width) / 2);
     const y = ref ? Math.max(wa.y, Math.min(wa.y + wa.height - height, ref.y)) : Math.round(wa.y + (wa.height - height) / 2);
     return { x, y, width, height };
@@ -630,7 +632,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     if (product.mode === 'full') {
       if (nextMode === 'mumu-drawer') {
         manualOverride = false;
-        return switchLayoutMode('mumu-drawer', { isManual: true, isAuto: isEmulatorSource(latestClientSource) });
+        return switchLayoutMode('mumu-drawer', { isManual: true, isAuto: false });
       }
       return switchLayoutMode('wide', { isManual: true });
     }
@@ -644,10 +646,10 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     if (!isTrustedMainSender(event)) return getLayoutPublicState();
     manualOverride = false;
     if (product.mode === 'telemetry') {
-      return switchLayoutMode('rail', { isManual: true, isAuto: isEmulatorSource(latestClientSource), snapMumu: true });
+      return switchLayoutMode('rail', { isManual: true, isAuto: false, snapMumu: true });
     }
     if (layoutState.mode !== 'mumu-drawer') {
-      return switchLayoutMode('mumu-drawer', { isManual: true, isAuto: isEmulatorSource(latestClientSource) });
+      return switchLayoutMode('mumu-drawer', { isManual: true, isAuto: false });
     }
     snapWindowToMumu(true);
     return sendLayoutState();
@@ -736,7 +738,10 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
       if (product.mode === 'telemetry') {
         const current = mainWindow.getBounds();
         if (layoutState.mode === 'rail') {
-          layoutState.railBounds = current;
+          const isSnappedToEmulator = Boolean(mumuPlacement) || isEmulatorSource(latestClientSource);
+          if (!isSnappedToEmulator) {
+            layoutState.railBounds = current;
+          }
           layoutState.railAlwaysOnTop = mainWindow.isAlwaysOnTop();
         } else {
           layoutState.wideBounds = current;

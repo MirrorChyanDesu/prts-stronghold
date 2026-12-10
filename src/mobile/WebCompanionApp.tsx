@@ -1199,6 +1199,7 @@ export default function WebCompanionApp() {
               onImportReport={handleExportReport}
               exportButtonLabel="导战报"
               productMode={effectiveProductMode}
+              orientationMode={orientationMode}
               extraActions={
                 <>
                   <button
@@ -1260,6 +1261,7 @@ export default function WebCompanionApp() {
                             type="button"
                             role="radio"
                             aria-checked={orientationMode === opt.id}
+                            title={`${opt.label}（${opt.sub}）`}
                             className={`wc-orient-btn${orientationMode === opt.id ? ' is-current' : ''}`}
                             onClick={() => handleSelectOrientation(opt.id)}
                           >
@@ -1291,11 +1293,12 @@ export default function WebCompanionApp() {
                               type="button"
                               role="radio"
                               aria-checked={checked}
+                              title={t.fullTitle}
                               className={`wc-theme-btn${themeId === t.id ? ' is-current' : ''}`}
                               onClick={() => handleSelectManualTheme(t.id)}
                             >
                               <span className={`d-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
-                              <span>{t.label}</span>
+                              <span>{t.shortLabel}</span>
                             </button>
                           );
                         })}
@@ -1311,10 +1314,11 @@ export default function WebCompanionApp() {
                             type="button"
                             role="radio"
                             aria-checked={fontScale === f.id}
+                            title={f.description}
                             className={`wc-font-btn${fontScale === f.id ? ' is-current' : ''}`}
                             onClick={() => setFontScale(applyFontScale(f.id))}
                           >
-                            <strong>{f.label}</strong>
+                            <strong>{f.shortLabel}</strong>
                             <small>{f.percentLabel}</small>
                           </button>
                         ))}

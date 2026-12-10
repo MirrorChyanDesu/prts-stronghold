@@ -1286,6 +1286,8 @@ function installHudOverlay({ app, mainWindow, ipcMain, globalShortcut, product, 
         type: 'toggle-shop-frame',
         ...(typeof rawAction.enabled === 'boolean' ? { enabled: rawAction.enabled } : {}),
       };
+    } else if (rawAction.type === 'new-match') {
+      clean = { type: 'new-match' };
     } else {
       return { ok: false };
     }

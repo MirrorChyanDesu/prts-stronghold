@@ -2,31 +2,44 @@
 /* 移动端双端（Android Full & Android Lite）共享：系统菜单、分享码导入、弹窗适配与「"全能的"可露希尔」主题 */
 
 /* ==================== MOBILE UNIFIED SYSTEM MENU & SHARE IMPORT ==================== */
+.m-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  padding: 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.is-overlay .m-modal-backdrop,
+.mlite-root .m-modal-backdrop {
+  padding: 6px;
+}
+@media (max-height: 500px) {
+  .m-modal-backdrop,
+  .mlite-root .m-modal-backdrop {
+    padding: 6px;
+  }
+}
 .m-sysmenu-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   max-width: 390px;
   width: 100%;
-  max-height: calc(100dvh - max(16px, env(safe-area-inset-top, 0px)) - max(16px, env(safe-area-inset-bottom, 0px)));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  padding: 16px;
-  border-radius: 14px;
+  max-height: min(100%, calc(100dvh - 12px));
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 4px;
   background: #121c25;
   border: 1px solid #2c4152;
   color: #edf4f5;
   box-shadow: 0 20px 56px rgba(0, 0, 0, 0.72);
 }
-@media (orientation: landscape) and (max-height: 500px) {
-  .m-sysmenu-card {
-    max-width: min(460px, calc(100vw - max(24px, env(safe-area-inset-left, 0px)) - max(24px, env(safe-area-inset-right, 0px))));
-    padding: 12px 14px;
-    gap: 7px;
-  }
-}
 .m-sysmenu-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -34,16 +47,89 @@
 }
 .m-sysmenu-head h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
+}
+.m-sysmenu-head .m-icon-button,
+.m-sysmenu-head .mlite-top-btn {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 3px;
+}
+.m-sysmenu-quick-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.m-sysmenu-restart-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 230, 0, 0.68);
+  background: rgba(255, 230, 0, 0.16);
+  color: #ffe600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.m-sysmenu-restart-btn.is-armed {
+  border-color: #ff5c5c;
+  background: rgba(220, 38, 38, 0.34);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(255, 92, 92, 0.45);
+}
+.m-sysmenu-swap-btn {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 3px;
+  border: 1px solid #355066;
+  background: #172736;
+  color: #dff4ff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.m-sysmenu-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-right: 1px;
+}
+.m-sysmenu-scroll > * {
+  flex: none;
 }
 .m-sysmenu-account {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: 8px 10px;
+  border-radius: 4px;
   border: 1px solid #2b3f50;
   background: #182532;
   color: #edf4f5;
@@ -51,9 +137,9 @@
   cursor: pointer;
 }
 .m-sysmenu-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
   display: inline-grid;
   place-items: center;
   background: rgba(156, 227, 187, 0.14);
@@ -69,7 +155,7 @@
   flex: 1;
 }
 .m-sysmenu-account-meta strong {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -86,23 +172,24 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  padding: 9px 10px;
-  border-radius: 10px;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 4px;
   border: 1px solid #263848;
   background: #15212c;
 }
 .m-sysmenu-row-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: 5px;
+  font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.2;
   color: #c6d6e2;
 }
 .m-theme-swatch {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 2px;
   flex-shrink: 0;
   background: linear-gradient(135deg, #ffe600 50%, #1b1d20 50%);
@@ -129,11 +216,11 @@
 }
 .m-sysmenu-theme-seg {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
   width: 100%;
-  padding: 4px;
-  border-radius: 8px;
+  padding: 3px;
+  border-radius: 4px;
   background: #0b1219;
   border: 1px solid #283a4a;
 }
@@ -141,17 +228,28 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
-  padding: 7px 6px;
+  min-height: 28px;
+  padding: 4px 5px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 3px;
   background: transparent;
   color: #96aab9;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
+  line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
+}
+@media (max-width: 310px) {
+  .m-sysmenu-theme-seg {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .m-sysmenu-theme-seg button {
+    min-height: 26px;
+    padding: 3px 4px;
+  }
 }
 .m-sysmenu-theme-seg button.is-active {
   background: #ffe600;
@@ -171,23 +269,28 @@
   background: linear-gradient(135deg, #2335f0, #ff2e93);
   color: #ffffff;
 }
+.m-sysmenu-theme-seg button.is-active.is-endfield {
+  background: #ffe600;
+  border-color: #ffe600;
+  color: #0b0d11;
+}
 .m-sysmenu-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 .m-sysmenu-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
-  min-height: 42px;
-  padding: 8px 11px;
-  border-radius: 10px;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 4px;
   border: 1px solid #253646;
   background: #16222e;
   color: #e6f0f5;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 650;
   text-align: left;
   cursor: pointer;
@@ -199,7 +302,7 @@
 .m-sysmenu-badge {
   font: 700 10.5px/1.2 var(--font-mono);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: 3px;
   background: rgba(148, 163, 184, 0.14);
   color: #a9bac8;
 }
@@ -207,6 +310,96 @@
   background: rgba(255, 230, 0, 0.18);
   color: #ffe600;
   border: 1px solid rgba(255, 230, 0, 0.45);
+}
+.is-overlay .m-sysmenu-card {
+  padding: 8px 10px;
+  gap: 6px;
+}
+.is-overlay .m-sysmenu-scroll {
+  gap: 5px;
+}
+.is-overlay .m-sysmenu-restart-btn,
+.is-overlay .m-sysmenu-swap-btn {
+  min-height: 32px;
+  padding: 4px 9px;
+}
+.is-overlay .m-sysmenu-account,
+.is-overlay .m-sysmenu-item {
+  min-height: 34px;
+  padding: 6px 9px;
+}
+.is-overlay .m-sysmenu-avatar {
+  width: 24px;
+  height: 24px;
+}
+.is-overlay .m-sysmenu-account-meta {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+.is-overlay .m-sysmenu-account-meta strong {
+  flex: 0 0 auto;
+}
+.is-overlay .m-sysmenu-account-meta small {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.is-overlay .m-sysmenu-theme-row {
+  padding: 5px 8px;
+  gap: 4px;
+}
+.is-overlay .m-sysmenu-theme-seg button,
+.is-overlay .m-sysmenu-font-seg button {
+  min-height: 26px;
+  padding: 3px 4px;
+}
+@media (max-height: 500px) {
+  .m-sysmenu-card {
+    max-width: min(460px, calc(100vw - max(16px, env(safe-area-inset-left, 0px)) - max(16px, env(safe-area-inset-right, 0px))));
+    padding: 8px 10px;
+    gap: 5px;
+  }
+  .m-sysmenu-scroll {
+    gap: 5px;
+  }
+  .m-sysmenu-restart-btn,
+  .m-sysmenu-swap-btn {
+    min-height: 32px;
+    padding: 4px 9px;
+  }
+  .m-sysmenu-account,
+  .m-sysmenu-item {
+    min-height: 34px;
+    padding: 6px 9px;
+  }
+  .m-sysmenu-avatar {
+    width: 24px;
+    height: 24px;
+  }
+  .m-sysmenu-account-meta {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .m-sysmenu-account-meta strong {
+    flex: 0 0 auto;
+  }
+  .m-sysmenu-account-meta small {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .m-sysmenu-theme-row {
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .m-sysmenu-theme-seg button,
+  .m-sysmenu-font-seg button {
+    min-height: 26px;
+    padding: 3px 4px;
+  }
+  .m-share-textarea {
+    min-height: 56px;
+  }
 }
 
 .m-menu-trigger {
@@ -914,6 +1107,27 @@ html[data-theme="closure"] .m-sysmenu-avatar {
   background: rgba(28, 242, 255, 0.15);
   border-color: rgba(28, 242, 255, 0.45);
   color: #1cf2ff;
+}
+html[data-theme="closure"] .m-sysmenu-restart-btn {
+  border-color: #1cf2ff;
+  background: linear-gradient(135deg, rgba(35, 53, 240, 0.44), rgba(28, 242, 255, 0.18));
+  color: #d6fbff;
+  box-shadow: 0 0 0 1px rgba(28, 242, 255, 0.22);
+}
+html[data-theme="closure"] .m-sysmenu-restart-btn.is-armed,
+html[data-theme="closure"] .m-ov-tool-btn.m-ov-restart-btn.is-armed,
+html[data-theme="closure"] .m-workbar-restart-btn.is-armed,
+html[data-theme="closure"] .m-guide-top-btn.is-armed,
+html[data-theme="closure"] .mlite-top-btn.is-restart.is-armed {
+  border-color: #ff2e93;
+  background: rgba(255, 46, 147, 0.3);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(255, 46, 147, 0.45);
+}
+html[data-theme="closure"] .m-sysmenu-swap-btn {
+  border-color: #4960ff;
+  background: rgba(18, 22, 62, 0.94);
+  color: #ffd83d;
 }
 html[data-theme="closure"] .m-card.m-lan-card,
 html[data-theme="closure"] .mlite-root .m-lan-modal .m-card.m-lan-card {
