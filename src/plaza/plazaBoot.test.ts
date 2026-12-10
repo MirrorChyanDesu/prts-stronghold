@@ -104,3 +104,15 @@ test('静态源码门禁：无 sessionStorage 跳过拦截、无提前跳过提�
   assert.equal(plazaCss.includes('.wp-boot-shutter'), false, 'plaza.css 不应残留旧 .wp-boot-shutter');
   assert.equal(termCss.includes('.wp-boot-shutter'), false, 'plazaTerminalThemes.css 不应残留旧 .wp-boot-shutter');
 });
+
+test('入口脚本断链自愈看门狗：防部署交替期旧 HTML 卡死在开屏遮罩', () => {
+  const viteCfg = fs.readFileSync(path.join(ROOT_DIR, 'vite.plaza.config.ts'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/plaza/main.tsx'), 'utf8');
+  const lazySrc = fs.readFileSync(path.join(ROOT_DIR, 'src/plaza/lazyWithRetry.tsx'), 'utf8');
+
+  assert.ok(viteCfg.includes('__prtsEntryFail'), 'vite.plaza.config.ts 需注入入口脚本加载失败自愈钩子');
+  assert.ok(viteCfg.includes('onerror="window.__prtsEntryFail&&window.__prtsEntryFail()"'));
+  assert.ok(mainSrc.includes('__PRTS_PLAZA_ENTRY_OK__ = true'), 'main.tsx 需在入口执行时解除看门狗');
+  assert.ok(mainSrc.includes("cleaned.searchParams.delete('_r')"), 'main.tsx 需清理一次性 _r 刷新参数');
+  assert.ok(lazySrc.includes('tryAutoReloadForStaleChunk'), 'lazyWithRetry.tsx 需支持懒加载分块失效自动刷新');
+});

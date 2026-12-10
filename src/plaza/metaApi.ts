@@ -10,6 +10,8 @@ export type MetaSeasonId = CompSequenceId;
 export type MetaPlayType = 'ally' | 'solo';
 export type MetaWindow = '30d' | 'all';
 export type MetaLeaderboardTab = 'archetypes' | 'operators' | 'strategies';
+export type MetaSortKey = 'pickRate' | 'clearRate' | 'r15ClearRate';
+export type MetaSortDirection = 'desc' | 'asc';
 
 export interface MetaOverview {
   totalMatches: number;
@@ -562,19 +564,61 @@ export function sortMetaRows<T extends { sampleCount: number; lowSample?: boolea
   primaryMetric: (row: T) => number,
   secondaryMetric?: (row: T) => number,
   threshold = META_LOW_SAMPLE_THRESHOLD,
+  direction: MetaSortDirection = 'desc',
 ): T[] {
+  const dir = direction === 'asc' ? -1 : 1;
   return [...rows].sort((a, b) => {
     const aLow = isLowSample(a, threshold);
     const bLow = isLowSample(b, threshold);
     if (aLow !== bLow) return aLow ? 1 : -1;
-    const pDiff = primaryMetric(b) - primaryMetric(a);
+    const pDiff = (primaryMetric(b) - primaryMetric(a)) * dir;
     if (Math.abs(pDiff) > 1e-9) return pDiff;
     if (secondaryMetric) {
-      const sDiff = secondaryMetric(b) - secondaryMetric(a);
+      const sDiff = (secondaryMetric(b) - secondaryMetric(a)) * dir;
       if (Math.abs(sDiff) > 1e-9) return sDiff;
     }
-    return b.sampleCount - a.sampleCount;
+    return (b.sampleCount - a.sampleCount) * dir;
   });
+}
+
+export interface MetaSortableRow {
+  sampleCount: number;
+  pickRate: number;
+  clearRate: number;
+  r14ClearRate: number | null;
+  r15ClearRate: number | null;
+  lowSample?: boolean;
+}
+
+export function sortMetaLeaderboardRows<T extends MetaSortableRow>(
+  rows: readonly T[],
+  sortKey: MetaSortKey,
+  options?: {
+    hasR14?: boolean;
+    hasR15?: boolean;
+    threshold?: number;
+    direction?: MetaSortDirection;
+  },
+): T[] {
+  const hasR14 = options?.hasR14 ?? true;
+  const hasR15 = options?.hasR15 ?? true;
+  const threshold = options?.threshold ?? META_LOW_SAMPLE_THRESHOLD;
+  const direction = options?.direction ?? 'desc';
+  const mainClear = (row: T) => (hasR14 && row.r14ClearRate !== null ? row.r14ClearRate : row.clearRate);
+
+  if (sortKey === 'pickRate') {
+    return sortMetaRows(rows, row => row.pickRate, mainClear, threshold, direction);
+  }
+  if (sortKey === 'r15ClearRate' && hasR15) {
+    return sortMetaRows(
+      rows,
+      row => (row.r15ClearRate !== null ? row.r15ClearRate : -1),
+      row => row.pickRate,
+      threshold,
+      direction,
+    );
+  }
+  return sortMetaRows(rows, mainClear, row => row.pickRate, threshold, direction);
 }
 
 export function formatRatePercent(rate: number | null | undefined, digits = 1): string {
@@ -742,7 +786,7 @@ export function resolveStrategyMeta(
     return {
       name: catMatch.name,
       title: catMatch.title,
-      displayName: catMatch.title ? `${catMatch.name} · ${catMatch.title}` : catMatch.name,
+      displayName: catMatch.name,
       image: catMatch.image,
     };
   }
@@ -757,7 +801,7 @@ export function resolveStrategyMeta(
     return {
       name: staticEntry.name,
       title,
-      displayName: title ? `${staticEntry.name} · ${title}` : staticEntry.name,
+      displayName: staticEntry.name,
       image: fbForStatic?.image,
     };
   }
@@ -767,7 +811,7 @@ export function resolveStrategyMeta(
     return {
       name: fbMatch.name,
       title: fbMatch.title ?? '',
-      displayName: fbMatch.title ? `${fbMatch.name} · ${fbMatch.title}` : fbMatch.name,
+      displayName: fbMatch.name,
       image: fbMatch.image,
     };
   }

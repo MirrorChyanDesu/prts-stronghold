@@ -1,6 +1,36 @@
 // 青逝痕 Tenkinoko 制作
 import React, { Component, lazy, type ComponentType, type ReactNode } from 'react';
 
+const CHUNK_RELOAD_KEY = 'prts-plaza-chunk-r';
+const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
+
+function buildFreshPageUrl(): string {
+  const u = new URL(window.location.href);
+  u.searchParams.set('_r', String(Date.now()));
+  return u.toString();
+}
+
+function isChunkLoadError(err: unknown): boolean {
+  const msg = err instanceof Error ? `${err.name} ${err.message}` : String(err ?? '');
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|MIME type|ChunkLoadError/i.test(msg);
+}
+
+function tryAutoReloadForStaleChunk(err: unknown): boolean {
+  if (typeof window === 'undefined' || !isChunkLoadError(err)) return false;
+  try {
+    const last = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0');
+    const now = Date.now();
+    if (!last || now - last > CHUNK_RELOAD_COOLDOWN_MS) {
+      window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
+      window.location.replace(buildFreshPageUrl());
+      return true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
 export function lazyWithRetry<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
   retries = 2,
@@ -16,6 +46,9 @@ export function lazyWithRetry<T extends ComponentType<any>>(
           await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 600 : 1500));
         }
       }
+    }
+    if (tryAutoReloadForStaleChunk(lastError)) {
+      return await new Promise<never>(() => {});
     }
     throw lastError;
   });
@@ -59,7 +92,7 @@ export class PlazaChunkBoundary extends Component<BoundaryProps, BoundaryState> 
             <button
               type="button"
               className="d-button d-small"
-              onClick={() => window.location.reload()}
+              onClick={() => window.location.replace(buildFreshPageUrl())}
             >
               刷新页面
             </button>

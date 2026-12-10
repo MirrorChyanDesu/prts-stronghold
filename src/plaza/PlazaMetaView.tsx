@@ -2,7 +2,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
   BarChart3,
   Compass,
   Download,
@@ -36,10 +39,12 @@ import {
   resolveEquipMeta,
   resolveOperatorMeta,
   resolveStrategyMeta,
-  sortMetaRows,
+  sortMetaLeaderboardRows,
   type MetaLeaderboardTab,
   type MetaPlayType,
   type MetaPlazaJumpTarget,
+  type MetaSortDirection,
+  type MetaSortKey,
   type MetaSummaryResponse,
   type MetaWindow,
 } from './metaApi';
@@ -115,6 +120,8 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
   const [difficulty, setDifficulty] = useState<string>(() => getDefaultDifficulty('ally'));
   const [windowRange, setWindowRange] = useState<MetaWindow>('30d');
   const [activeTab, setActiveTab] = useState<MetaLeaderboardTab>('archetypes');
+  const [userSortKey, setUserSortKey] = useState<MetaSortKey | null>(null);
+  const [sortDir, setSortDir] = useState<MetaSortDirection>('desc');
   const [manualRefresh, setManualRefresh] = useState<{ nonce: number; key: string }>({ nonce: 0, key: '' });
 
   const [data, setData] = useState<MetaSummaryResponse | null>(null);
@@ -206,35 +213,71 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
   const maxRounds = effectiveSummary?.maxRounds ?? selectedDiffMeta.maxRounds;
   const clearColumnLabel = hasR14 ? 'R14 通关' : (maxRounds === 9 ? '9 轮通关' : '通关率');
 
+  const defaultSortKey: MetaSortKey = activeTab === 'operators' ? 'pickRate' : 'clearRate';
+  const requestedSortKey = userSortKey ?? defaultSortKey;
+  const effectiveSortKey: MetaSortKey = requestedSortKey === 'r15ClearRate' && !hasR15
+    ? 'clearRate'
+    : requestedSortKey;
+
+  const handleSelectSort = useCallback((nextKey: MetaSortKey) => {
+    if (effectiveSortKey === nextKey) {
+      setUserSortKey(nextKey);
+      setSortDir(prev => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setUserSortKey(nextKey);
+      setSortDir('desc');
+    }
+  }, [effectiveSortKey]);
+
+  const sortOptions = useMemo<{ id: MetaSortKey; label: string }[]>(() => {
+    const items: { id: MetaSortKey; label: string }[] = [
+      { id: 'pickRate', label: '出场率' },
+      { id: 'clearRate', label: clearColumnLabel },
+    ];
+    if (hasR15) {
+      items.push({ id: 'r15ClearRate', label: 'R15 通关' });
+    }
+    return items;
+  }, [clearColumnLabel, hasR15]);
+
+  const renderSortIcon = (key: MetaSortKey, subtleWhenInactive = false) => {
+    if (effectiveSortKey === key) {
+      return sortDir === 'asc'
+        ? <ArrowUp size={11} aria-hidden="true" />
+        : <ArrowDown size={11} aria-hidden="true" />;
+    }
+    return subtleWhenInactive ? <ArrowUpDown size={11} className="wm-sort-idle-icon" aria-hidden="true" /> : null;
+  };
+
   const sortedArchetypes = useMemo(() => {
     if (!effectiveSummary) return [];
-    return sortMetaRows(
-      effectiveSummary.archetypes,
-      row => (hasR15 && row.r15ClearRate !== null ? row.r15ClearRate : row.clearRate),
-      row => row.pickRate,
+    return sortMetaLeaderboardRows(effectiveSummary.archetypes, effectiveSortKey, {
+      hasR14,
+      hasR15,
       threshold,
-    );
-  }, [effectiveSummary, hasR15, threshold]);
+      direction: sortDir,
+    });
+  }, [effectiveSortKey, effectiveSummary, hasR14, hasR15, sortDir, threshold]);
 
   const sortedOperators = useMemo(() => {
     if (!effectiveSummary) return [];
-    return sortMetaRows(
-      effectiveSummary.operators,
-      row => row.pickRate,
-      row => row.clearRate,
+    return sortMetaLeaderboardRows(effectiveSummary.operators, effectiveSortKey, {
+      hasR14,
+      hasR15,
       threshold,
-    );
-  }, [effectiveSummary, threshold]);
+      direction: sortDir,
+    });
+  }, [effectiveSortKey, effectiveSummary, hasR14, hasR15, sortDir, threshold]);
 
   const sortedStrategies = useMemo(() => {
     if (!effectiveSummary) return [];
-    return sortMetaRows(
-      effectiveSummary.strategies,
-      row => row.clearRate,
-      row => row.pickRate,
+    return sortMetaLeaderboardRows(effectiveSummary.strategies, effectiveSortKey, {
+      hasR14,
+      hasR15,
       threshold,
-    );
-  }, [effectiveSummary, threshold]);
+      direction: sortDir,
+    });
+  }, [effectiveSortKey, effectiveSummary, hasR14, hasR15, sortDir, threshold]);
 
   const isColdStartEmpty = Boolean(
     !loading
@@ -432,9 +475,33 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
             </button>
           </div>
 
-          <span className="wm-board-meta">
-            {selectedDiffMeta.label} · {selectedDiffMeta.hint}
-          </span>
+          <div className="wm-board-tools">
+            <div className="wm-sort-group" role="group" aria-label="榜单排序方式">
+              <span className="wm-sort-label">排序</span>
+              <div className="d-tabs wm-sort-tabs">
+                {sortOptions.map(opt => {
+                  const active = effectiveSortKey === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      title={active
+                        ? `当前按${opt.label}${sortDir === 'desc' ? '降序' : '升序'}，再次点击切换方向`
+                        : `按${opt.label}降序排列`}
+                      onClick={() => handleSelectSort(opt.id)}
+                    >
+                      <span>{opt.label}</span>
+                      {renderSortIcon(opt.id)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <span className="wm-board-meta">
+              {selectedDiffMeta.label} · {selectedDiffMeta.hint}
+            </span>
+          </div>
         </div>
 
         {/* Loading State */}
@@ -520,12 +587,35 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
             </div>
           ) : (
             <div className="wm-list" role="region" aria-label="体系胜率榜">
-              <div className={`wm-list-head is-archetype${hasR15 ? ' has-r15' : ''}`} aria-hidden="true">
+              <div className={`wm-list-head is-archetype${hasR15 ? ' has-r15' : ''}`}>
                 <span>#</span>
                 <span>核心体系</span>
-                <span>出场率</span>
-                <span>{clearColumnLabel}</span>
-                {hasR15 && <span>R15 通关</span>}
+                <button
+                  type="button"
+                  className={`wm-col-sort-btn${effectiveSortKey === 'pickRate' ? ' is-active' : ''}`}
+                  onClick={() => handleSelectSort('pickRate')}
+                >
+                  <span>出场率</span>
+                  {renderSortIcon('pickRate', true)}
+                </button>
+                <button
+                  type="button"
+                  className={`wm-col-sort-btn${effectiveSortKey === 'clearRate' ? ' is-active' : ''}`}
+                  onClick={() => handleSelectSort('clearRate')}
+                >
+                  <span>{clearColumnLabel}</span>
+                  {renderSortIcon('clearRate', true)}
+                </button>
+                {hasR15 && (
+                  <button
+                    type="button"
+                    className={`wm-col-sort-btn${effectiveSortKey === 'r15ClearRate' ? ' is-active' : ''}`}
+                    onClick={() => handleSelectSort('r15ClearRate')}
+                  >
+                    <span>R15 通关</span>
+                    {renderSortIcon('r15ClearRate', true)}
+                  </button>
+                )}
                 <span>{playType === 'ally' ? '场均削血' : '场均回合'}</span>
                 <span>攻略直达</span>
               </div>
@@ -614,11 +704,25 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
             </div>
           ) : (
             <div className="wm-list" role="region" aria-label="六星出装榜">
-              <div className="wm-list-head is-operator" aria-hidden="true">
+              <div className="wm-list-head is-operator">
                 <span>#</span>
                 <span>核心干员</span>
-                <span>出场率</span>
-                <span>{clearColumnLabel}</span>
+                <button
+                  type="button"
+                  className={`wm-col-sort-btn${effectiveSortKey === 'pickRate' ? ' is-active' : ''}`}
+                  onClick={() => handleSelectSort('pickRate')}
+                >
+                  <span>出场率</span>
+                  {renderSortIcon('pickRate', true)}
+                </button>
+                <button
+                  type="button"
+                  className={`wm-col-sort-btn${effectiveSortKey === 'clearRate' ? ' is-active' : ''}`}
+                  onClick={() => handleSelectSort('clearRate')}
+                >
+                  <span>{clearColumnLabel}</span>
+                  {renderSortIcon('clearRate', true)}
+                </button>
                 <span>场均削血</span>
                 <span>热门出装（携带占比）</span>
                 <span>攻略直达</span>
@@ -729,12 +833,35 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
             </div>
           ) : (
             <div className="wm-list" role="region" aria-label="策略分队榜">
-              <div className={`wm-list-head is-strategy${hasR15 ? ' has-r15' : ''}`} aria-hidden="true">
+              <div className={`wm-list-head is-strategy${hasR15 ? ' has-r15' : ''}`}>
                 <span>#</span>
                 <span>策略家 / 分队</span>
-                <span>出场率</span>
-                <span>{clearColumnLabel}</span>
-                {hasR15 && <span>R15 通关</span>}
+                <button
+                  type="button"
+                  className={`wm-col-sort-btn${effectiveSortKey === 'pickRate' ? ' is-active' : ''}`}
+                  onClick={() => handleSelectSort('pickRate')}
+                >
+                  <span>出场率</span>
+                  {renderSortIcon('pickRate', true)}
+                </button>
+                <button
+                  type="button"
+                  className={`wm-col-sort-btn${effectiveSortKey === 'clearRate' ? ' is-active' : ''}`}
+                  onClick={() => handleSelectSort('clearRate')}
+                >
+                  <span>{clearColumnLabel}</span>
+                  {renderSortIcon('clearRate', true)}
+                </button>
+                {hasR15 && (
+                  <button
+                    type="button"
+                    className={`wm-col-sort-btn${effectiveSortKey === 'r15ClearRate' ? ' is-active' : ''}`}
+                    onClick={() => handleSelectSort('r15ClearRate')}
+                  >
+                    <span>R15 通关</span>
+                    {renderSortIcon('r15ClearRate', true)}
+                  </button>
+                )}
                 <span>场均回合</span>
                 <span>攻略直达</span>
               </div>
@@ -769,7 +896,9 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
                       </div>
                       <div className="wm-identity-text">
                         <div className="wm-name-line">
-                          <strong>{strat.displayName}</strong>
+                          <strong title={strat.title ? `${strat.name} · ${strat.title}` : strat.name}>
+                            {strat.name}
+                          </strong>
                           {low && <span className="wm-low-badge">样本&lt;{threshold}</span>}
                         </div>
                         <small>{row.sampleCount.toLocaleString()} 局样本</small>

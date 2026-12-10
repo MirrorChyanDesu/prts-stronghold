@@ -6,6 +6,7 @@ import worker, { CompanionRelayRoom } from './src/worker.mjs';
 import { getClientIp, hashClientIp } from './src/cryptoAuth.mjs';
 import { buildAliyunDirectMailRequest } from './src/mailer.mjs';
 import { canonicalizeStrategyId } from './src/metaRoutes.mjs';
+import plazaPagesWorker from './src/plazaPagesWorker.mjs';
 
 const origin = 'https://api.arknightsprts.ggff.net';
 const token = 'unit-test-token';
@@ -2755,4 +2756,45 @@ test('meta summary defaults to 30d and supports all-time aggregation across old 
   assert.equal(allBody.overview.totalMatches, 3);
   assert.equal(allBody.strategies[0].strategyBandId, 'band_bonus');
   assert.equal(allBody.strategies[0].sampleCount, 3);
+});
+
+test('plazaPagesWorker returns 404 no-store for missing static assets and serves SPA HTML with proper cache headers', async () => {
+  const fetchedUrls = [];
+  const env = {
+    ASSETS: {
+      async fetch(req) {
+        fetchedUrls.push(req.url);
+        return new Response('<!doctype html><html></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      },
+    },
+  };
+
+  for (const missingAsset of [
+    'https://origin-plaza.prts325.top/assets/plaza-oldhash.js',
+    'https://origin-plaza.prts325.top/assets/plaza-oldhash.css',
+    'https://origin-plaza.prts325.top/assets/avatars/missing.webp',
+    'https://origin-plaza.prts325.top/robots.txt',
+  ]) {
+    const res = await plazaPagesWorker.fetch(new Request(missingAsset), env);
+    assert.equal(res.status, 404, missingAsset);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    assert.match(res.headers.get('Content-Type') || '', /^text\/plain/);
+  }
+  assert.equal(fetchedUrls.length, 0);
+
+  const spaRes = await plazaPagesWorker.fetch(new Request('https://origin-plaza.prts325.top/meta'), env);
+  assert.equal(spaRes.status, 200);
+  assert.equal(spaRes.headers.get('Cache-Control'), 'public, max-age=0, s-maxage=300, stale-while-revalidate=600');
+  assert.equal(fetchedUrls[0], 'https://origin-plaza.prts325.top/index.html');
+
+  const bustRes = await plazaPagesWorker.fetch(new Request('https://origin-plaza.prts325.top/meta?_r=1796908891'), env);
+  assert.equal(bustRes.status, 200);
+  assert.equal(bustRes.headers.get('Cache-Control'), 'private, no-store');
+
+  const postRes = await plazaPagesWorker.fetch(new Request('https://origin-plaza.prts325.top/meta', { method: 'POST' }), env);
+  assert.equal(postRes.status, 405);
+  assert.equal(postRes.headers.get('Cache-Control'), 'no-store');
 });

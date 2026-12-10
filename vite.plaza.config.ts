@@ -117,6 +117,17 @@ function plazaPagesPlugin(): Plugin {
         }
       }
     },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        // Recover automatically when cached HTML references a superseded hashed entry chunk after a deploy.
+        const watchdog = `<script>(function(){var done=false;function freshUrl(){var u=new URL(location.href);u.searchParams.set('_r',String(Date.now()));return u.toString();}window.__prtsReloadFresh=function(){location.replace(freshUrl());};function showFallback(){if(window.__PRTS_PLAZA_ENTRY_OK__)return;var el=document.getElementById('root');if(!el){document.addEventListener('DOMContentLoaded',showFallback,{once:true});return;}var root=document.documentElement;root.classList.remove('prts-booting');delete root.dataset.bootMode;el.innerHTML='<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:var(--wp-boot-bg,#06081a);color:var(--wp-boot-fg,#eef3ff);font-family:MiSans VF,MiSans,Segoe UI,PingFang SC,system-ui,sans-serif"><strong style="font-size:16px">页面资源已更新或加载超时</strong><p style="margin:0;font-size:13px;opacity:.76;max-width:360px">当前标签页缓存的旧脚本已失效，点击下方按钮立即刷新获取最新版本。</p><button type="button" onclick="window.__prtsReloadFresh&&window.__prtsReloadFresh()" style="padding:8px 18px;border:1px solid var(--wp-boot-accent,#1cf2ff);background:transparent;color:var(--wp-boot-accent,#1cf2ff);border-radius:2px;font-weight:700;cursor:pointer">刷新加载最新版</button></div>';}window.__prtsEntryFail=function(){if(done||window.__PRTS_PLAZA_ENTRY_OK__)return;done=true;try{var k='prts-plaza-entry-r';var last=Number(sessionStorage.getItem(k)||'0');var now=Date.now();if(!last||now-last>15000){sessionStorage.setItem(k,String(now));location.replace(freshUrl());return;}}catch(e){}showFallback();};window.setTimeout(function(){if(!window.__PRTS_PLAZA_ENTRY_OK__)window.__prtsEntryFail();},6500);})();</script>`;
+        return html.replace(
+          /<script\s+type="module"([^>]*?\ssrc="\/assets\/[^"]+?\.js"[^>]*)><\/script>/i,
+          `${watchdog}\n    <script type="module"$1 onerror="window.__prtsEntryFail&&window.__prtsEntryFail()"></script>`,
+        );
+      },
+    },
     writeBundle() {
       // Promote plaza.html -> index.html for Cloudflare Workers Static Assets root serving
       const plazaHtml = path.join(outDir, 'plaza.html');

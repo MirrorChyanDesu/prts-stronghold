@@ -1,9 +1,12 @@
 name = "prts-stronghold-plaza"
+main = "src/plazaPagesWorker.mjs"
 compatibility_date = "2026-11-01"
+
 routes = [
   { pattern = "origin-plaza.prts325.top", custom_domain = true },
 ]
 
 [assets]
 directory = "../dist-plaza"
-not_found_handling = "single-page-application"
+binding = "ASSETS"
+not_found_handling = "none"

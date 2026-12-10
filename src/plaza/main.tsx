@@ -12,6 +12,19 @@ import { initFontScale } from '../shared/fontScale';
 import { PlazaChunkBoundary, lazyWithRetry } from './lazyWithRetry';
 import { PlazaBootBarFallback, PlazaBootOverlay, signalPlazaAppReady } from './PlazaBootOverlay';
 
+if (typeof window !== 'undefined') {
+  (window as Window & { __PRTS_PLAZA_ENTRY_OK__?: boolean }).__PRTS_PLAZA_ENTRY_OK__ = true;
+  if (window.location.search.includes('_r=')) {
+    try {
+      const cleaned = new URL(window.location.href);
+      cleaned.searchParams.delete('_r');
+      window.history.replaceState(null, '', `${cleaned.pathname}${cleaned.search}${cleaned.hash}`);
+    } catch {
+      // ignore malformed URL
+    }
+  }
+}
+
 initFontScale();
 
 const isCompanionRoute =

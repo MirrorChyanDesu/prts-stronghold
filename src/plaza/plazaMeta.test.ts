@@ -21,6 +21,7 @@ import {
   MetaApiError,
   parsePlazaFilterQuery,
   resolveStrategyMeta,
+  sortMetaLeaderboardRows,
   sortMetaRows,
   type MetaSummaryResponse,
 } from './metaApi';
@@ -177,6 +178,36 @@ test('sortMetaRows places <30 low-sample entries at the bottom and never truncat
   assert.equal(sorted[11].key, 'row-1');
   assert.equal(isLowSample(sorted[10]), true);
   assert.equal(isLowSample(sorted[11]), true);
+});
+
+test('sortMetaLeaderboardRows sorts independently by pickRate, clearRate, and r15ClearRate in desc/asc', () => {
+  const rows = [
+    { key: 'a', sampleCount: 60, pickRate: 0.40, clearRate: 0.50, r14ClearRate: 0.50, r15ClearRate: 0.20, lowSample: false },
+    { key: 'b', sampleCount: 45, pickRate: 0.25, clearRate: 0.80, r14ClearRate: 0.80, r15ClearRate: 0.35, lowSample: false },
+    { key: 'c', sampleCount: 35, pickRate: 0.15, clearRate: 0.65, r14ClearRate: 0.65, r15ClearRate: 0.55, lowSample: false },
+    { key: 'low', sampleCount: 5, pickRate: 0.05, clearRate: 1.00, r14ClearRate: 1.00, r15ClearRate: 1.00, lowSample: true },
+  ];
+
+  assert.deepEqual(
+    sortMetaLeaderboardRows(rows, 'pickRate', { hasR14: true, hasR15: true }).map(r => r.key),
+    ['a', 'b', 'c', 'low'],
+  );
+  assert.deepEqual(
+    sortMetaLeaderboardRows(rows, 'clearRate', { hasR14: true, hasR15: true }).map(r => r.key),
+    ['b', 'c', 'a', 'low'],
+  );
+  assert.deepEqual(
+    sortMetaLeaderboardRows(rows, 'r15ClearRate', { hasR14: true, hasR15: true }).map(r => r.key),
+    ['c', 'b', 'a', 'low'],
+  );
+  assert.deepEqual(
+    sortMetaLeaderboardRows(rows, 'pickRate', { hasR14: true, hasR15: true, direction: 'asc' }).map(r => r.key),
+    ['c', 'b', 'a', 'low'],
+  );
+  assert.deepEqual(
+    sortMetaLeaderboardRows(rows, 'r15ClearRate', { hasR14: true, hasR15: false }).map(r => r.key),
+    ['b', 'c', 'a', 'low'],
+  );
 });
 
 test('jump-to-plaza target builders and URL query parser round-trip cleanly', () => {
@@ -363,9 +394,11 @@ test('all official aceffect_band_* and band_* IDs resolve to real strategist nam
   assert.equal(canonicalizeStrategyBandId('aceffect_band_110'), 'band_dance');
   assert.equal(canonicalizeStrategyBandId('aceffect_band_85'), 'band_iberia');
 
-  // Quoted strategist names & middle-dot text fallbacks resolve cleanly with portrait
+  // Quoted strategist names & middle-dot text fallbacks resolve cleanly with portrait and no skill suffix in displayName
   const damaztic = resolveStrategyMeta('aceffect_band_13', null, REFERENCE_STRATEGIES);
-  assert.equal(damaztic.displayName, '“变形者集群” · 变形同构');
+  assert.equal(damaztic.name, '“变形者集群”');
+  assert.equal(damaztic.title, '变形同构');
+  assert.equal(damaztic.displayName, '“变形者集群”');
   assert.equal(damaztic.image, '/assets/strategies/24.png');
 
   const ioletaText = resolveStrategyMeta('伊奥莱塔·罗素·统御号令', null, REFERENCE_STRATEGIES);

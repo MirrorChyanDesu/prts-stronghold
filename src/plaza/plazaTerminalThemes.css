@@ -2079,6 +2079,7 @@ html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-state-box strong {
 }
 
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-filter-label,
+html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-sort-label,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-kpi-label,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-notice-copy,
 html:is([data-theme="protocol"], [data-theme="ursus"]) .wm-updated-tag,

@@ -11283,10 +11283,70 @@ html[data-motion="off"] .we-qs-card:active {
   color: var(--wpt-accent-fg, var(--wp-yellow-ink, #191919));
 }
 
+.wm-board-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.wm-sort-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wm-sort-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--wpt-text-muted, #8b98aa);
+  white-space: nowrap;
+}
+
+.wm-sort-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  padding: 4px 8px;
+}
+
 .wm-board-meta {
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--wpt-text-muted, #8b98aa);
+}
+
+.wm-col-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  justify-self: start;
+  transition: color 120ms ease;
+}
+
+.wm-col-sort-btn:hover {
+  color: var(--wpt-text, #f8fafc);
+}
+
+.wm-col-sort-btn.is-active {
+  color: var(--wpt-accent, var(--wp-yellow, #fffa00));
+}
+
+.wm-sort-idle-icon {
+  opacity: 0.42;
+}
+
+.wm-col-sort-btn:hover .wm-sort-idle-icon {
+  opacity: 0.9;
 }
 
 /* Loading / Error / Empty States */
@@ -11748,6 +11808,7 @@ html[data-theme="closure"] .wm-sub-r15 {
 }
 
 html[data-theme="closure"] .wm-filter-label,
+html[data-theme="closure"] .wm-sort-label,
 html[data-theme="closure"] .wm-kpi-label,
 html[data-theme="closure"] .wm-notice-copy,
 html[data-theme="closure"] .wm-updated-tag,
@@ -11838,6 +11899,11 @@ html[data-theme="closure"] .wm-kpi-sub {
     justify-content: center;
     padding: 6px 8px;
     font-size: 12px;
+  }
+
+  .wm-board-tools {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 
