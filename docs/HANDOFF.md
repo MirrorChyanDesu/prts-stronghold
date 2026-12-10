@@ -19,13 +19,13 @@
 1. **单主线三端产物**：
    - **完整版（`products/stronghold/`）**：`PRTS Stronghold`（`com.prts.stronghold` / `com.prts.stronghold.mobile`），PC 5 域桌面终端 + 悬浮窗 + MuMu 贴边抽屉 + 无线副屏；Android Full 随行版（免 Root，严格不含阵容工坊与趣味工具）。
    - **纯净版（`products/telemetry/`）**：`PRTS Stronghold Lite · 卫戍战报仪`（`com.stronghold.telemetry`），仅保留战报与实时态势，剥离攻略与桌面盟约 OCR。
-   - **公网网页广场（`src/plaza/` → `dist-plaza/`）**：托管于 Cloudflare Workers Static Assets（`prts-stronghold-plaza` → `https://plaza.prts325.top`），含首页、阵容广场、在线配阵、免登录卫戍图鉴与 `05 留言板`（`/board` 共创讨论/建议投票/Bug 看板/私密工单）。
+   - **公网网页广场（`src/plaza/` → `dist-plaza/`）**：托管于 Cloudflare Workers Static Assets（`prts-stronghold-plaza` → `https://plaza.prts325.top`），含首页、阵容广场、在线配阵、免登录卫戍图鉴、`05 留言板`（`/board` 共创讨论/建议投票/Bug 看板/私密工单）与 `06 环境周报`（`/meta`）。
    - 共享源码统一经 `src/brand/productBrand.ts` 读取品牌，禁止硬编码单一产品名；全端软件与网页广场统一支持四套终端主题切换（「卫戍协议终端」「乌萨斯齐心团」「"全能的"可露希尔」「工业黑金」）。
 2. **采集与原生底座**：
    - PC 端采用纯标准库 Python `PRTS-Worker`（`electron/prts_battle_core/*`）+ Windows 原生 OCR 禁选兜底 + 零注入算力采样 + Npcap 检测安装，默认管理员启动。
 3. **云端线上架构（零扣费熔断已生效）**：
    - **API / 媒体 / 热更 Worker（`prts-stronghold-api`）**：主域 `https://api.prts325.top` & `https://cdn.prts325.top`（`.ggff.net` 仅作存量 `v3.0.0` 旧壳兼容回退）。
-   - **D1 数据库（`prts-stronghold-db`）**：migrations `0001..0005`（`releases` / 账号 / 广场阵容 / 评论 / 短分享码 / 工单 / 共创留言板），支持 `SUPER_ADMIN_EMAILS=qingshihen@gmail.com` 超管权限。
+   - **D1 数据库（`prts-stronghold-db`）**：migrations `0001..0006`（`releases` / 账号 / 广场阵容 / 评论 / 短分享码 / 工单 / 共创留言板 / 环境周报去重与按日预聚合），支持 `SUPER_ADMIN_EMAILS=qingshihen@gmail.com` 超管权限。
    - **存储与发信**：KV `PATCHES` 私密托管热更包；R2 `prts-stronghold-media` 启用 `8.0 GB` / 月写 20 万 / 月读 150 万硬熔断 + D1 防穿透；阿里云华东 1 DirectMail `mail.prts325.top`（`noreply@mail.prts325.top`）启用日限 180 / 累计 1,900 硬熔断；安装包分流夸克网盘（`https://pan.quark.cn/s/ef6c74639c03`）。
 
 ---
@@ -90,26 +90,26 @@ npm run build
 
 ## 4. 当前状态快照（七线分区看板 · 滚动覆写）
 
-- **最后更新**：2026-12-10 08:17（家中电脑「下班」收工交接至公司电脑：全六端 5 轮真窗收敛优化 `004698a → b8a4cb7` 已完工并上线双源测试热更 **`3.1.2-p32`（Full）/ `3.1.2-p30`（Lite）**，公开端与现网网页广场保持未动；`02` 专线另在仓外 `scratch/` 产出网页广场 v3 三套自包含原型待试玩选型）
-- **同步基线与测试结果**：`origin/main` 实时同步（`0` 超前/`0` 落后）；`npm test`（`tsc --noEmit` + TS 26 套/385 项 + Node 201 项 + Python 101 项 + Android Java 9 套/2243 项）全绿，三端构建（`telemetry` / `plaza` / `stronghold`）全过且 `dist/` 停留在 `stronghold`，后台无运行中任务或残留进程
+- **最后更新**：2026-12-10 18:03（`05` 发布总闸执行方案 B 上线：生产 D1 `0006_meta_telemetry.sql` 迁移 + `prts-stronghold-api` **`4d49dd71`** + `plaza.prts325.top` **`8c1799fa`**〔`/meta` 环境周报 + 四向网格激光开屏 + 图鉴正名〕+ `3.1.2` 双源测试热更 **`3.1.2-p33`（Full）/ `3.1.2-p31`（Lite）**〔含 `5aec21b` 正名 + `71b4be7` 次世代第一波 + `d256f1f` 匿名环境上报〕；公开端 `3.0.1` 保持锁定未动）
+- **同步基线与测试结果**：`origin/main @ d256f1f` 后增量同步文档；此前全量 `npm test` + 三端构建均已全绿，`dist/` 停留在 `stronghold`，`work/hot-patches/` 临时产物已清空，后台无残留进程
 - **七条常驻专线生产实时态**：
   - **① `01｜总控 & 四端客户端`（阿里云 OSS `prts-stronghold-hot` + Cloudflare KV `stable` 双源现网基线，OSS 静态签名清单兜底已上线）**：
-    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p7`**（`hot-301-p7-w`，`6,984,331 B`）｜ `3.1.2` → **`3.1.2-p32`**（`hot-312-p32-w`，`7,029,868 B`，SHA-256 `7bbee613...`，含 5 轮全六端视觉/字阶/动态 SVG/2v2 首领口径闭合/低屏简报与工坊预览/HUD 与副屏安全区收敛；下一测试补丁号 `3.1.2-p33`）
+    - `stronghold/win`：`3.0.0` → `3.0.0-p9` ｜ `3.0.1` → **`3.0.1-p7`**（`hot-301-p7-w`，`6,984,331 B`）｜ `3.1.2` → **`3.1.2-p33`**（`hot-312-p33-w`，`7,071,016 B`，SHA-256 `d0b12051...`，含 57 项 MiSans 增量字体、次世代第一波〔牌池库空预警/生涯档案/战术电台 2.0〕、官方模式正名与默认开启匿名环境战报上报；下一测试补丁号 `3.1.2-p34`）
     - `stronghold/android`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p7`**（`hot-301-p7-a`，`6,984,331 B`）｜ `3.1.2` 测试包 `PRTS-Stronghold-3.1.2-Android.apk`
-    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-lite-w`，`6,602,237 B`）｜ `3.1.2` → **`3.1.2-p30`**（`hot-312-p30-lite-w`，`6,648,610 B`，SHA-256 `d952a53c...`；下一测试补丁号 `3.1.2-p31`）
+    - `telemetry/win`：`3.0.0` → `3.0.0-p7` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-lite-w`，`6,602,237 B`）｜ `3.1.2` → **`3.1.2-p31`**（`hot-312-p31-lite-w`，`6,799,349 B`，SHA-256 `aa7d1a4a...`，含 84 项增量资源〔57 MiSans 字体 + 27 `assets/bonds/`〕、次世代第一波与匿名环境战报上报；下一测试补丁号 `3.1.2-p32`）
     - `telemetry/android`：`3.0.0` → `3.0.0-p6` ｜ `3.0.1` → **`3.0.1-p6`**（`hot-301-p6-lite-a`，`6,602,237 B`）｜ `3.1.2` 测试包 `卫戍战报仪-Android-3.1.2.apk`
-  - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；现网 `prts-stronghold-api` Version **`9a319128`**；`https://plaza.prts325.top` Version **`7973f3a9`**（含 `/wiki` 17 位首领完整机制）。昨晚已完成网页广场改版 **v3 三套全内联单文件原型**（方案 A 极坐标空间 OS / 方案 B 滚动分镜×五刀片手风琴 / 方案 C 双轨变形台×`Ctrl+K`，含官方四主题实时切换与真实数据，存家中仓外 `J:\PRTS\scratch\arknights-web-prototypes\` 不入 Git，零源码改动，待试玩选型）。
+  - **② `02｜网页广场 & 云端服务`**：腾讯云 EdgeOne 主通道（`zone-3y5o21bm0ljp` · 5 GB/天封顶）；现网 `prts-stronghold-api` Version **`4d49dd71`**（已执行 `0006_meta_telemetry.sql` 迁移并上线 `/api/v1/meta/submit|summary`）；`https://plaza.prts325.top` Version **`8c1799fa`**（已上线 `/meta` 全服环境周报、四向网格激光扫屏零闪开屏与共享图鉴首领 5 档官方正名）。
   - **③ `03｜阵容采编 & 图鉴运营`（直推豁免）**：生产 D1（`prts-stronghold-db`）活跃「序列 I」已达 **`93` 套**（85 套 `@官方` + 8 套社区）+ 归档「序列 0」40 套物理隔离，空闲待命。
   - **④ `04｜用户工单 & 社区反馈`（纯答疑直推 / 版本联动进 `05`）**：当前生产库未结工单为 **`0` 条**，空闲待命。
   - **⑤ `05｜发布总闸 & 集中推送`（待推批次池 · 跨机保留待用户在 `05` 拍板）**：
-    - **`[前端热更可发 3.0.1]`**：前期盟约减密/战报总览道中协防双卡上移/装备归属芯片 + 本轮全六端 5 轮收敛优化（`004698a..b8a4cb7` 全量 `src/` 渲染层：1:1 动态 SVG 视口 + 5 级 MiSans 字阶与全站 0 `<10px` 微字、2v2 首领本端 uplink 余量与 `#11+` 闭合四端导出一致、1024×700 大字跟打与工坊预览弹窗自适应、HUD 四席单行/描框按钮对齐、MuMu 抽屉零微字与右键召回触发、手机双端/无线副屏全向安全区与无桥降级；公开 `notes` 严守零剧透红线）；
-    - **`[涉桌面底壳或安卓APK·仅 3.1.2 测试]`**：前期 `eade2a2 + cd25e5f` 全栈新能力（四席配装微缩沙盘/15 回合带证复刻工坊/R0 零 OCR 禁选/四态准备徽标/防呆微提醒/HUD 叠层曲线）+ 本轮 `004698a` 桌面 Electron 主进程 3 项稳固加固（`electron/hud-overlay.cjs` 屏幕工作区坐标钳制/`safeGpu` 尺寸/`WM_NCLBUTTONDBLCLK` 护栏/关闭态 `closingHudSenders`、`electron/mumu-layout.cjs` Win32 `-32000` 最小化哨兵拦截、`electron/main.cjs` `safeDisplayWorkArea` 与 `restore` 钩子；本轮无安卓原生 Java/APK 源码变更）；
-    - **`[02 网页广场待 05 部署]`**：本轮未修改 `src/plaza/` 与 `cloudflare/`，共享样式/图表升级已过 `npm run build:plaza` 绿构建，待网页改版定型或下一波发布时由 `05` 一并部署。
+    - **`[前端热更可发 3.0.1]`**：前期盟约减密/道中协防双卡/装备归属芯片 + 全六端 5 轮收敛优化（`004698a..b8a4cb7`）+ `5aec21b` 全端官方模式/难度正名 + `71b4be7` 次世代第一波（公共牌池库空预警/生涯档案与车队默契榜/战术电台 2.0；推 Lite 时须带 `--include-assets` 含 `assets/bonds/`）+ `d256f1f` 全四端匿名环境战报上报（公开 `notes` 严守零未发布底壳剧透红线）；
+    - **`[涉桌面底壳或安卓APK·仅 3.1.2 测试]`**：前期 `eade2a2 + cd25e5f + 06c2dc0 + e5f35aa + 004698a` 全栈底壳能力与主进程加固 + `5aec21b`（Python `combat_meter.py` / 双端 OCR / Android Java 标签正名）+ `71b4be7`（Windows 无白边四主题顶栏融合 / 本地 `career-ledger.json` IPC / 双端 `down 366` 广播解封）；
+    - **`[02 网页广场 & 云端服务]`**：已清空上线（`0006` 迁移 + `4d49dd71` + `8c1799fa`），当前 `0` 待部署项。
   - **⑥ `06｜需求预演 & 产品想法`**：[HUD_RIBBON_V2_DESIGN.md](HUD_RIBBON_V2_DESIGN.md)、[PREP_READY_TRACKER_DESIGN.md](PREP_READY_TRACKER_DESIGN.md)、[R0_REMINDER_STACKS_DESIGN.md](R0_REMINDER_STACKS_DESIGN.md) 全部定型归档并实装完毕，`0` 未归档草稿，空闲待命。
   - **⑦ `07｜宣发视频 & 物料制作`**：60fps 渲染管线、`EP01~03` 物料与新底壳预热方案均已就绪，零源码污染待命。
-- **近两日核心闭环（12-09 ~ 12-10 凌晨）**：
-  - 全六端 5 轮三路独立 `gemini-4-neon` 离屏 Electron 45 盲测收敛优化（`004698a → b8a4cb7`）清零全站微字与全宽 SVG 失真、闭合 2v2 首领四端数值与低屏大字预览、加固主进程坐标钳制与副屏安全区，已双源上线 `3.1.2-p32` / `3.1.2-p30` 测试热更；`02` 专线完成网页广场 v3 三套内联交互原型预演。
-- **公司电脑「上班」接续待办**：
-  1. **一键接续**：到公司后在 `01` 发 **「上班」** 自动 `git pull --ff-only` 并刷新七线上下文；`3.1.2-p32 / p30` 渲染层改动可直接热更体验，若需同步验收 `004698a` 的 3 处 `electron/*.cjs` 主进程加固可按 §3.3 重打 `3.1.2` 桌面 EXE（安卓 APK 零底层改动无需重打）。
-  2. **发版决策**：核验测试壳手感满意后，可在 `05` 拍板放量 `[前端热更可发 3.0.1]` 或待正式大版本合壳发布；网页广场 v3 原型文件存家中 `J:\PRTS\scratch\arknights-web-prototypes\`（不入 Git），回宿或同步后可继续选型定稿。
+- **近期核心闭环（12-10）**：
+  - 已于 `05` 执行方案 B 集中发布：生产 D1 `0006_meta_telemetry.sql` 迁移、`prts-stronghold-api`（`4d49dd71`）、网页广场 `plaza.prts325.top`（`8c1799fa`，含 `/meta` + 新开屏 + 图鉴正名）及 `3.1.2-p33 / p31` 双源测试热更全部经直连 EdgeOne + KV/OSS 双源 SHA-256 闭环验通。
+- **下一步待办**：
+  1. **实局链路自测**：用 `3.1.2` 检查更新拉取 **`3.1.2-p33`（Full）/ `3.1.2-p31`（Lite）**，实局验收次世代第一波与结算后向 `/api/v1/meta/submit` 自动回传点亮 `plaza.prts325.top/meta`。
+  2. **公开端放量决策**：`3.1.2` 实局自测满意后，在 `05` 拍板放量 **`[前端热更可发 3.0.1]`**（双产品含 Lite `--include-assets`），随即汇聚全服真实环境样本。
   3. **周期运维提醒**：`prts-bjs4` 自动巡检/冷备/三源早报正常；EdgeOne **`2027-01-03`** 到期前续费；**`2027-01-30`** 域名转回国内办 ICP 备案；`self-retrospective` `iteration_count = 7`（下次瘦身 `12`）。
