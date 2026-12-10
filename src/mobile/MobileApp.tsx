@@ -17,7 +17,6 @@ import {
   MessageSquarePlus,
   MessageSquareWarning,
   Palette,
-  RotateCcw,
   Search,
   ShieldBan,
   SlidersHorizontal,
@@ -68,7 +67,6 @@ import {
   useMobileCaptureSync,
 } from './MobileCapturePanel';
 import { isOverlayRuntime, parseOverlayExpandEvent, readBestNativeLiveRound, useRoundScannerSync, type RoundSyncProgress } from './RoundSync';
-import { shouldConfirmRestart, useInlineRestartGuard } from '../shared/useInlineRestartGuard';
 import { StrategyBadge } from '../components/StrategyBadge';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import { loadoutSummary, summarizeBlockedReasons } from '../components/guidePresentation';
@@ -1042,31 +1040,6 @@ export default function MobileApp() {
     }
     return '请在安卓安装版中使用一键导入';
   }, [lanSync.lan?.payload?.mobileCapture?.boss]);
-  const startNewMatch = useCallback(() => {
-    window.PRTSScan?.reset();
-    resetRoundSync();
-    dispatch({ type: 'newMatch' });
-    setSysMenuOpen(false);
-    setOvPickerOpen(false);
-    setReportCum(true);
-    setReportRound(1);
-  }, [resetRoundSync]);
-
-  const hasAnyOwnedOperators = useMemo(
-    () => Object.values(session.ownedOperators ?? {}).some(m => Boolean(m && Object.keys(m).length > 0)),
-    [session.ownedOperators],
-  );
-  const restartGuard = useInlineRestartGuard({
-    needsConfirm: shouldConfirmRestart({
-      round,
-      hasSelectedComp: Boolean(session.compId),
-      hasBans: banCount > 0,
-      hasOwned: hasAnyOwnedOperators,
-      isLiveMatch: Boolean(captureSync.capture?.running),
-    }),
-    confirmWindowMs: 2400,
-    onRestart: startNewMatch,
-  });
 
   useEffect(() => {
     writeMobileUiState({
@@ -1452,17 +1425,6 @@ export default function MobileApp() {
           </button>
 
           <div className="m-ov-tools">
-            <button
-              type="button"
-              className={`m-ov-tool-btn m-ov-restart-btn${restartGuard.armed ? ' is-armed' : ''}`}
-              data-testid="m-ov-restart-btn"
-              aria-label={restartGuard.armed ? '再次点击确认重新开局' : '免切屏重新开局'}
-              title={restartGuard.armed ? '2.4 秒内再点一次确认重新开局' : '局内免切屏重新开局'}
-              onClick={restartGuard.trigger}
-            >
-              <RotateCcw size={11} />
-              <span>{restartGuard.armed ? '确认重开' : '新局'}</span>
-            </button>
             {hasNativeHudV2 && (
               <>
                 {isLandscapeViewport && (
@@ -1684,16 +1646,6 @@ export default function MobileApp() {
         </button>
       )}
       {(lanSync.supported || lanHost.supported) && <button className={`m-icon-button m-lan-trigger${(lanSync.lan?.status === 'connected' || lanHost.hostState?.enabled) ? ' is-connected' : ''}`} aria-label="无线副屏与投屏配对" title="无线副屏与投屏配对" onClick={() => setLanModal(true)}><Wifi size={16} /></button>}
-      <button
-        type="button"
-        className={`m-icon-button m-workbar-restart-btn${restartGuard.armed ? ' is-armed' : ''}`}
-        aria-label={restartGuard.armed ? '再次点击确认重新开局' : '重新开局'}
-        title={restartGuard.armed ? '2.4 秒内再点确认重新开局' : '重新开局'}
-        onClick={restartGuard.trigger}
-      >
-        <RotateCcw size={15} />
-        {restartGuard.armed && <span>确认重开</span>}
-      </button>
       <button
         type="button"
         className={`m-workbar-ticket-btn${adminOpenTickets > 0 ? ' has-alert' : ''}`}
@@ -2082,7 +2034,6 @@ export default function MobileApp() {
                 onClearOwned={handleClearOwned}
                 onBack={handleGuideBack}
                 onOpenImage={openImage}
-                onNewMatch={startNewMatch}
                 onOpenMenu={() => setSysMenuOpen(true)}
                 hasMenuAlert={Boolean(adminOpenTickets > 0 || hotUpdateSummary?.hasUpdate)}
                 plazaSession={plazaSession}
@@ -2423,29 +2374,6 @@ export default function MobileApp() {
           <div className="m-sysmenu-head">
             <h2>终端菜单</h2>
             <button type="button" className="m-icon-button" aria-label="关闭菜单" onClick={() => setSysMenuOpen(false)}><X size={16} /></button>
-          </div>
-          <div className="m-sysmenu-quick-bar" data-testid="m-sysmenu-quick-bar">
-            <button
-              type="button"
-              className={`m-sysmenu-restart-btn${restartGuard.armed ? ' is-armed' : ''}`}
-              data-testid="m-sysmenu-restart-btn"
-              onClick={restartGuard.trigger}
-            >
-              <RotateCcw size={14} />
-              <span>{restartGuard.armed ? '再点确认重开' : '重新开局'}</span>
-            </button>
-            {overlay && (
-              <button
-                type="button"
-                className="m-sysmenu-swap-btn"
-                onClick={() => {
-                  setSysMenuOpen(false);
-                  setOvPickerOpen(true);
-                }}
-              >
-                ⇄ 换阵
-              </button>
-            )}
           </div>
           <div className="m-sysmenu-scroll">
             <div className="m-sysmenu-theme-row">

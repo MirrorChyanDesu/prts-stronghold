@@ -10,7 +10,6 @@ import {
   MessageSquarePlus,
   MessageSquareWarning,
   Palette,
-  RotateCcw,
   SlidersHorizontal,
   Type,
   User,
@@ -63,7 +62,6 @@ import './mobileTerminalThemes.css';
 import '../desktop/careerArchive.css';
 import { MobileHotUpdateControl, type MobileHotUpdateSummary } from './MobileHotUpdateControl';
 import { isOverlayRuntime } from './RoundSync';
-import { shouldConfirmRestart, useInlineRestartGuard } from '../shared/useInlineRestartGuard';
 
 const MatchReport = lazy(() => import('./MatchReport'));
 const MobileSecondScreen = lazy(() =>
@@ -200,24 +198,6 @@ export default function TelemetryMobileApp() {
   useEffect(() => {
     persistLiteUi();
   }, [persistLiteUi]);
-
-  const handleRestartMatch = useCallback(() => {
-    window.PRTSScan?.reset?.();
-    setCumulative(true);
-    setSelectedRound(1);
-    setReportSubTab('match');
-    setSysMenuOpen(false);
-    pollCapture(true);
-  }, [pollCapture]);
-
-  const liteRestartGuard = useInlineRestartGuard({
-    needsConfirm: shouldConfirmRestart({
-      round: capture?.round ?? 0,
-      isLiveMatch: Boolean(capture?.running),
-    }),
-    confirmWindowMs: 2400,
-    onRestart: handleRestartMatch,
-  });
 
   const switchTab = useCallback((next: LiteMobileTab) => {
     setTab(next);
@@ -414,17 +394,6 @@ export default function TelemetryMobileApp() {
           <span className="mlite-brand-name">{PRODUCT_BRAND.shortName}</span>
         </div>
         <div className="mlite-topbar-actions">
-          <button
-            type="button"
-            className={`mlite-top-btn is-restart${liteRestartGuard.armed ? ' is-armed' : ''}`}
-            data-testid="mlite-topbar-restart-btn"
-            aria-label={liteRestartGuard.armed ? '再次点击确认重新开局' : '重新开局'}
-            title={liteRestartGuard.armed ? '2.4 秒内再次点击确认重新开局' : '重置当前对局视图与采集缓存'}
-            onClick={liteRestartGuard.trigger}
-          >
-            <RotateCcw size={12} />
-            <span>{liteRestartGuard.armed ? '确认重开' : '新局'}</span>
-          </button>
           {lanSync.supported && (
             <button
               type="button"
@@ -804,17 +773,6 @@ export default function TelemetryMobileApp() {
             <div className="m-sysmenu-head">
               <h2>战报仪菜单</h2>
               <button type="button" className="mlite-top-btn" aria-label="关闭菜单" onClick={() => setSysMenuOpen(false)}><X size={14} /></button>
-            </div>
-            <div className="m-sysmenu-quick-bar" data-testid="mlite-sysmenu-quick-bar">
-              <button
-                type="button"
-                className={`m-sysmenu-restart-btn${liteRestartGuard.armed ? ' is-armed' : ''}`}
-                data-testid="mlite-sysmenu-restart-btn"
-                onClick={liteRestartGuard.trigger}
-              >
-                <RotateCcw size={14} />
-                <span>{liteRestartGuard.armed ? '再点确认重开' : '重新开局'}</span>
-              </button>
             </div>
             <div className="m-sysmenu-scroll">
               <div className="m-sysmenu-theme-row">

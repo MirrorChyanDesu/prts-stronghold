@@ -1,6 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Crosshair, Lock, MoreHorizontal, PanelRightOpen, RotateCcw, Skull, Unlock, X, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crosshair, Lock, PanelRightOpen, RotateCcw, Skull, Unlock, X, Zap } from 'lucide-react';
 import { DerivedText } from '../components/DerivedText';
 import { CovenantEmblemSvg, TransferEquipmentSvg } from '../components/StrongholdSvgIcons';
 import { PRODUCT_BRAND } from '../brand/productBrand';
@@ -91,9 +91,7 @@ import {
   type HudOverlayState,
   type HudScale,
 } from './battleReports';
-import { applyDesktopTheme, readDesktopTheme, subscribeDesktopTheme, TERMINAL_THEMES, type DesktopThemeId } from './desktopTheme';
-import { dispatchHudNewMatch } from './hudCommandBridge';
-import { shouldConfirmRestart, useInlineRestartGuard } from '../shared/useInlineRestartGuard';
+import { readDesktopTheme, subscribeDesktopTheme, type DesktopThemeId } from './desktopTheme';
 import {
   cleanEquipName,
   collectBoardTrackableOperators,
@@ -1550,7 +1548,6 @@ export default function HudStripApp({
   const [ribbonExpanded, setRibbonExpanded] = useState<boolean>(initialHydratedExpanded);
   const [ribbonCardMounted, setRibbonCardMounted] = useState<boolean>(initialHydratedExpanded);
   const [ribbonClosing, setRibbonClosing] = useState<boolean>(false);
-  const [hudQuickMenuOpen, setHudQuickMenuOpen] = useState<boolean>(false);
   const closeAnimTimerRef = useRef<number | null>(null);
   const [targetCatalogKind, setTargetCatalogKind] = useState<'operator' | 'equip'>(() => savedHudV2?.targetCatalogKind ?? 'operator');
   const [targetTierFilter, setTargetTierFilter] = useState<number>(() => savedHudV2?.targetTierFilter ?? 0);
@@ -1841,32 +1838,8 @@ export default function HudStripApp({
     }
   }, [effectiveRibbonRound, initialRibbonTab, isLiteBrand, isLiveBossCombat, isLiveBossRibbon, isRibbonV2, parsed?.match]);
 
-  const hudRestartNeedsConfirm = shouldConfirmRestart({
-    round: effectiveRibbonRound,
-    hasSelectedComp: Boolean(activeRibbonComp),
-    isLiveMatch: Boolean(parsed),
-  });
-  const hudRestartGuard = useInlineRestartGuard({
-    needsConfirm: hudRestartNeedsConfirm,
-    confirmWindowMs: 2400,
-    onRestart: () => {
-      setHudQuickMenuOpen(false);
-      setGlobalPhaseOverride(null);
-      setTargetSearch('');
-      setLeakCumulative(true);
-      setLeakSelectedRound(1);
-      setShowAllWaves(false);
-      setSelectedStackBondId('');
-      if (!isLiteBrand) {
-        setLocalSelectedCompId('');
-      }
-      void dispatchHudNewMatch(hudApi);
-    },
-  });
-
   const handleSelectRibbonTab = (nextTab: HudRibbonTab) => {
     setRibbonTab(nextTab);
-    setHudQuickMenuOpen(false);
   };
 
   const activeCompPace = useMemo(
@@ -2238,7 +2211,6 @@ export default function HudStripApp({
       setRibbonExpanded(true);
       return;
     }
-    setHudQuickMenuOpen(false);
     setRibbonExpanded(false);
     if (previewState || typeof window === 'undefined') {
       setRibbonClosing(false);
@@ -2260,24 +2232,20 @@ export default function HudStripApp({
     }
   }, []);
 
-  // Esc closes quick menu first, then collapses expanded card in HUD 2.0
+  // Esc collapses expanded card in HUD 2.0
   useEffect(() => {
     if (!isRibbonV2 || !ribbonExpanded) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (hudQuickMenuOpen) {
-          setHudQuickMenuOpen(false);
-        } else {
-          setRibbonExpandedAnimated(false);
-        }
+        setRibbonExpandedAnimated(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [hudQuickMenuOpen, isRibbonV2, ribbonExpanded]);
+  }, [isRibbonV2, ribbonExpanded]);
 
   // HUD 2.0 unified-width tight window sizing (identical width collapsed & expanded so buttons never shift;
   // click-through is enabled ONLY during in-game operator ghost-drag or explicit manual lock)
@@ -2345,7 +2313,6 @@ export default function HudStripApp({
     hasNativeContentHeight,
     hasNativePassthrough,
     hudApi,
-    hudQuickMenuOpen,
     isGhostDrag,
     isLiteBrand,
     isRibbonV2,
@@ -3841,7 +3808,7 @@ export default function HudStripApp({
           {ribbonCardMounted && (
             <section
               ref={cardRef}
-              className={`d-hud-v2-card${ribbonClosing ? ' is-closing' : ' is-opening'}${isGhostDrag ? ' is-ghost-drag' : ''}${hudQuickMenuOpen ? ' has-quick-menu' : ''}`}
+              className={`d-hud-v2-card${ribbonClosing ? ' is-closing' : ' is-opening'}${isGhostDrag ? ' is-ghost-drag' : ''}`}
               data-testid="hud-v2-card"
               data-dock={dock}
             >
@@ -3890,24 +3857,15 @@ export default function HudStripApp({
                 <div className="d-hud-v2-tools">
                   <button
                     type="button"
-                    className={`d-hud-v2-tool-btn is-restart${hudRestartGuard.armed ? ' is-armed' : ''}`}
-                    data-testid="hud-v2-restart-btn"
-                    title={hudRestartGuard.armed ? '2.4 秒内再次点击确认重新开局（不抢游戏焦点）' : '局内免切屏重新开局'}
-                    onClick={hudRestartGuard.trigger}
+                    className="d-hud-v2-tool-btn"
+                    data-testid="hud-v2-dock-btn"
+                    title="复位到顶边停靠位置（顶中 / 顶右 / 顶左）并重置自定义拖动"
+                    onClick={() => {
+                      const nextIdx = (HUD_V2_DOCK_CYCLE.indexOf(dock) + 1) % HUD_V2_DOCK_CYCLE.length;
+                      handleSelectDock(HUD_V2_DOCK_CYCLE[nextIdx]);
+                    }}
                   >
-                    <RotateCcw size={10} />
-                    <span>{hudRestartGuard.armed ? '确认重开' : '新局'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`d-hud-v2-tool-btn is-more${hudQuickMenuOpen ? ' is-active' : ''}`}
-                    data-testid="hud-v2-quick-menu-btn"
-                    aria-expanded={hudQuickMenuOpen}
-                    aria-label="悬浮窗快捷设置与重新开局"
-                    title="展开悬浮窗快捷菜单（重新开局、停靠、主题与字号）"
-                    onClick={() => setHudQuickMenuOpen(v => !v)}
-                  >
-                    <MoreHorizontal size={12} />
+                    {HUD_V2_DOCK_LABELS[dock]}
                   </button>
                   {hudApi?.expandDrawer && (
                     <button
@@ -3922,91 +3880,6 @@ export default function HudStripApp({
                   )}
                 </div>
               </div>
-
-              {hudQuickMenuOpen && (
-                <div className="d-hud-v2-quick-menu" data-testid="hud-v2-quick-menu" role="region" aria-label="悬浮窗快捷操作面板">
-                  <div className="d-hud-v2-qm-row is-primary">
-                    <button
-                      type="button"
-                      className={`d-hud-v2-qm-restart${hudRestartGuard.armed ? ' is-armed' : ''}`}
-                      data-testid="hud-v2-qm-restart-btn"
-                      onClick={hudRestartGuard.trigger}
-                    >
-                      <RotateCcw size={11} />
-                      <span>{hudRestartGuard.armed ? '再点确认重开' : '重新开局'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="d-hud-v2-qm-chip"
-                      title="复位到顶边停靠位置（顶中 / 顶右 / 顶左）并重置自定义拖动"
-                      onClick={() => {
-                        const nextIdx = (HUD_V2_DOCK_CYCLE.indexOf(dock) + 1) % HUD_V2_DOCK_CYCLE.length;
-                        handleSelectDock(HUD_V2_DOCK_CYCLE[nextIdx]);
-                      }}
-                    >
-                      停靠 · {HUD_V2_DOCK_LABELS[dock]}
-                    </button>
-                    {hudApi?.expandDrawer && (
-                      <button
-                        type="button"
-                        className="d-hud-v2-qm-chip"
-                        onClick={() => {
-                          setHudQuickMenuOpen(false);
-                          void hudApi.expandDrawer!();
-                        }}
-                      >
-                        回到主窗
-                      </button>
-                    )}
-                  </div>
-                  <div className="d-hud-v2-qm-row">
-                    <span className="d-hud-v2-qm-label">主题</span>
-                    <div className="d-hud-v2-qm-theme-seg" role="radiogroup" aria-label="悬浮窗快速切换主题">
-                      {TERMINAL_THEMES.map((t) => {
-                        const active = themeId === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            className={`d-hud-v2-qm-theme-btn${active ? ` is-active is-${t.id}` : ''}`}
-                            title={`${t.fullTitle}：${t.subtitle}`}
-                            onClick={() => {
-                              const next = applyDesktopTheme(t.id);
-                              setThemeId(next);
-                            }}
-                          >
-                            <span className={`d-theme-swatch ${t.swatchClass}`} aria-hidden="true" />
-                            <span>{t.shortLabel}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className="d-hud-v2-qm-row is-switches">
-                    <button
-                      type="button"
-                      className={`d-hud-v2-qm-chip${leftEnabled ? ' is-on' : ''}`}
-                      aria-pressed={leftEnabled}
-                      onClick={handleToggleLeftMode}
-                    >
-                      {leftEnabled ? '左标：开' : '左标：关'}
-                    </button>
-                    {gameOverlayApi && !isOverlaySafeGpu && (
-                      <button
-                        type="button"
-                        className={`d-hud-v2-qm-chip${shopOverlayEnabled ? ' is-on' : ''}`}
-                        aria-pressed={shopOverlayEnabled}
-                        onClick={() => void gameOverlayApi.updatePrefs({ enabled: !shopOverlayEnabled })}
-                      >
-                        {shopOverlayEnabled ? '描框：开' : '描框：关'}
-                      </button>
-                    )}
-                    {!isLiteBrand && renderGuideFontStepper('hud-v2-quick-font')}
-                  </div>
-                </div>
-              )}
 
               {/* Full-Width PRTS Tactical Tab Body */}
               <div
@@ -4034,7 +3907,7 @@ export default function HudStripApp({
                             R{String(effectiveRibbonRound).padStart(2, '0')} · 参考{ribbonLevelNum}本
                           </span>
                           <span className="d-hud-v2-directive-head-label">// 本回合指引</span>
-                          {!hudQuickMenuOpen && renderGuideFontStepper('hud-v2-round-font')}
+                          {renderGuideFontStepper('hud-v2-round-font')}
                         </div>
                         <div className="d-hud-v2-directive-scroll" data-testid="hud-v2-directive-scroll">
                           <div className="d-hud-v2-directive-main">
@@ -4213,7 +4086,7 @@ export default function HudStripApp({
                           <span className="d-hud-v2-global-notes-title">
                             // 运营要点{selectedPhase?.phaseName ? ` · ${selectedPhase.phaseName}` : ''}
                           </span>
-                          {!hudQuickMenuOpen && renderGuideFontStepper('hud-v2-global-font')}
+                          {renderGuideFontStepper('hud-v2-global-font')}
                         </div>
                         <div
                           key={`g-notes-${selectedIdx}`}
@@ -4357,7 +4230,7 @@ export default function HudStripApp({
                         <div className="d-hud-v2-equip-notes" data-testid="hud-v2-equip-notes">
                           <div className="d-hud-v2-equip-notes-head">
                             <span className="d-hud-v2-equip-notes-title">// 出装要点与避坑</span>
-                            {!hudQuickMenuOpen && renderGuideFontStepper('hud-v2-equip-font')}
+                            {renderGuideFontStepper('hud-v2-equip-font')}
                           </div>
                           <div className="d-hud-v2-equip-notes-scroll" data-testid="hud-v2-equip-notes-scroll">
                             {activeCompBrief!.equipmentBullets.map((tip, idx) => (

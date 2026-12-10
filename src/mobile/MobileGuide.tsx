@@ -1,7 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Expand, Info, Radio, RotateCcw, SlidersHorizontal, Star, X } from 'lucide-react';
-import { shouldConfirmRestart, useInlineRestartGuard } from '../shared/useInlineRestartGuard';
 import { OperatorAvatar } from '../components/OperatorAvatar';
 import type { CompPhase, MetaCompGuide } from '../data/strongholdData';
 import { resolveOperatorAvatars } from '../data/prtsAvatars';
@@ -265,18 +264,6 @@ export const MobileGuide = memo(function MobileGuide({
   };
   useEffect(() => { if (tab === '全程') detailRef.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'center' }); }, [tab, round]);
   const totalOwnedInComp = Object.keys(ownedMap).length;
-  const needsConfirmRestart = shouldConfirmRestart({
-    round,
-    hasSelectedComp: true,
-    hasBans: bans.bannedCovenants.length > 0 || bans.bannedOperators.length > 0,
-    hasOwned: totalOwnedInComp > 0,
-    isLiveMatch: Boolean(liveCapture?.running),
-  });
-  const guideRestartGuard = useInlineRestartGuard({
-    needsConfirm: needsConfirmRestart,
-    confirmWindowMs: 2400,
-    onRestart: () => onNewMatch?.(),
-  });
   const activeCatalog = useMemo(() => seasonCatalog ?? getActiveSeasonCatalog(), [seasonCatalog]);
   const tacticalBrief = useMemo(
     () => (overlayMode
@@ -751,17 +738,6 @@ export const MobileGuide = memo(function MobileGuide({
         <button className="m-icon-button" aria-label="上一回合" disabled={round <= 1} onClick={() => manualRound(round - 1)}><ChevronLeft size={16} /></button>
         <button className="m-icon-button m-primary chamfer-box" aria-label="下一回合" disabled={round >= 15} onClick={() => manualRound(round + 1)}><ChevronRight size={16} /></button>
       </div>
-      {onNewMatch && (
-        <button
-          type="button"
-          className={`m-guide-top-btn m-guide-restart-btn${guideRestartGuard.armed ? ' is-armed' : ''}`}
-          aria-label={guideRestartGuard.armed ? '再次点击确认重新开局' : '重新开局'}
-          title={guideRestartGuard.armed ? '再次点击确认重新开局' : '开始新一局'}
-          onClick={guideRestartGuard.trigger}
-        >
-          <span>{guideRestartGuard.armed ? '确认重开' : '↻ 新局'}</span>
-        </button>
-      )}
       {onOpenMenu && (
         <button
           type="button"

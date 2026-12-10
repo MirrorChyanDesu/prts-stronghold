@@ -1,7 +1,6 @@
 // 青逝痕 Tenkinoko 制作
 import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, ChevronDown, Crosshair, Download, MessageSquareWarning, PanelRight, Pin, RotateCcw, Settings2, Smartphone, Unlock, User } from 'lucide-react';
-import { shouldConfirmRestart, useInlineRestartGuard } from './shared/useInlineRestartGuard';
+import { AppWindow, ChevronDown, Crosshair, Download, MessageSquareWarning, PanelRight, Pin, Settings2, Smartphone, Unlock, User } from 'lucide-react';
 import { HUD_CMD_STORAGE_KEY, isHudNewMatchAction } from './desktop/hudCommandBridge';
 import type { SharedReportTab, SharedReportViewState } from './desktop/BattleReportsView';
 import type { PreviewRoundFilter, ReportSeat } from './desktop/battleReportData';
@@ -883,22 +882,6 @@ export default function App() {
     setAutoFollowRound(true);
   }, [clearManualBanDiff, resetBanSync]);
 
-  const sysMenuRestartGuard = useInlineRestartGuard({
-    needsConfirm: shouldConfirmRestart({
-      round: currentRound,
-      hasSelectedComp: Boolean(selectedCompId),
-      hasBans: banState.bannedCovenants.length > 0 || banState.bannedOperators.length > 0,
-      isLiveMatch: Boolean(records.live?.report),
-    }),
-    confirmWindowMs: 2400,
-    onRestart: () => {
-      setSysMenuOpen(false);
-      setPendingDomain('guide');
-      setActiveDomain('guide');
-      void clearBans();
-    },
-  });
-
   useEffect(() => {
     setSysMenuOpen(false);
   }, [activeDomain, windowMode]);
@@ -1684,18 +1667,6 @@ export default function App() {
 
             {sysMenuOpen && (
               <div className="d-sysmenu-popover" role="menu">
-                <div className="d-sysmenu-quick-bar">
-                  <button
-                    type="button"
-                    className={`d-sysmenu-restart-btn${sysMenuRestartGuard.armed ? ' is-armed' : ''}`}
-                    data-testid="desktop-sysmenu-restart-btn"
-                    onClick={sysMenuRestartGuard.trigger}
-                  >
-                    <RotateCcw size={13} />
-                    <span>{sysMenuRestartGuard.armed ? '再点确认重开' : '重新开局'}</span>
-                    <small>{sysMenuRestartGuard.armed ? '2.4s 内确认' : '清空本局'}</small>
-                  </button>
-                </div>
                 <div className="d-sysmenu-account">
                   <div className="d-sysmenu-avatar" aria-hidden="true">
                     {plazaSession ? (Array.from(String(plazaSession.user?.nickname || '?'))[0] || '?').toUpperCase() : <User size={14} />}

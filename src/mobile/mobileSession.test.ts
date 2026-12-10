@@ -543,8 +543,7 @@ test('HUD 2.0 悬浮抽屉按 ?overlay=1 严格隔离、3.1.2 能力位门控与
   const v2Html = withEnv('?mobile=1&overlay=1', fullV2Bridge, null, () => renderToStaticMarkup(createElement(MobileApp)));
   assert.match(v2Html, /is-overlay-hud-v2/);
   assert.match(v2Html, /⇄ 换阵/);
-  assert.match(v2Html, /m-ov-restart-btn/);
-  assert.match(v2Html, />新局</);
+  assert.doesNotMatch(v2Html, /m-ov-restart-btn/);
   assert.match(v2Html, /本回合跟打/);
   assert.match(v2Html, /完整阵容/);
   assert.match(v2Html, /出装/);
@@ -605,16 +604,14 @@ test('HUD 2.0 悬浮抽屉按 ?overlay=1 严格隔离、3.1.2 能力位门控与
   assert.match(boardTabHtml, /地面近战/);
   assert.match(boardTabHtml, /R01~R15 全程节奏轴/);
 
-  // 6. 非悬浮窗 MobileGuide 顶栏展示免退出「新局」与「菜单」入口
+  // 6. 非悬浮窗 MobileGuide 顶栏展示免退出「菜单」入口（已自动开新局，不堆砌手动「新局」按钮）
   const normalGuideHtml = withEnv('?mobile=1', fullV2Bridge, null, () =>
     renderToStaticMarkup(createElement(MobileGuide, {
       ...baseProps,
       overlayMode: false,
-      onNewMatch: () => {},
       onOpenMenu: () => {},
       hasMenuAlert: true,
     })));
-  assert.match(normalGuideHtml, /m-guide-restart-btn/);
-  assert.match(normalGuideHtml, /↻ 新局/);
+  assert.doesNotMatch(normalGuideHtml, /m-guide-restart-btn/);
   assert.match(normalGuideHtml, /打开终端菜单/);
 });

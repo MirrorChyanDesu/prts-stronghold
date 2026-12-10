@@ -33,7 +33,6 @@ import {
 import { PRODUCT_BRAND } from '../brand/productBrand';
 import { WindowTitleBarControls } from './WindowTitleBarControls';
 import { TacticalRichText } from '../components/TacticalRichText';
-import { shouldConfirmRestart, useInlineRestartGuard } from '../shared/useInlineRestartGuard';
 import type { SharedReportViewState } from './BattleReportsView';
 import { loadoutSummary } from '../components/guidePresentation';
 import { OperatorAvatar } from '../components/OperatorAvatar';
@@ -351,18 +350,6 @@ export default function MumuDrawerApp({
       setExported(null);
     }
   }, [visible]);
-  const drawerRestartGuard = useInlineRestartGuard({
-    needsConfirm: shouldConfirmRestart({
-      round: currentRound,
-      hasSelectedComp: Boolean(selectedCompId),
-      hasBans: banState.bannedCovenants.length > 0 || banState.bannedOperators.length > 0,
-      isLiveMatch: Boolean(records.live?.report),
-    }),
-    confirmWindowMs: 2400,
-    onRestart: () => {
-      void onClearBans();
-    },
-  });
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [banPanelOpen, setBanPanelOpen] = useState(false);
   const [compSearchQuery, setCompSearchQuery] = useState('');
@@ -834,16 +821,6 @@ export default function MumuDrawerApp({
               <span>吸附</span>
             </button>
           )}
-          <button
-            type="button"
-            className={`mumu-top-btn is-restart${drawerRestartGuard.armed ? ' is-armed' : ''}`}
-            data-testid="mumu-top-restart-btn"
-            onClick={drawerRestartGuard.trigger}
-            title={drawerRestartGuard.armed ? '2.4 秒内再次点击确认重新开局（清空本局禁选与进度）' : '局内免切屏重新开局'}
-          >
-            <RotateCcw size={11} />
-            <span>{drawerRestartGuard.armed ? '确认重开' : '新局'}</span>
-          </button>
           {onExpandWide && (
             <button
               type="button"
@@ -1225,12 +1202,8 @@ export default function MumuDrawerApp({
                     </button>
                   )}
                   {(banState.bannedCovenants.length > 0 || banState.bannedOperators.length > 0) && (
-                    <button
-                      type="button"
-                      className={`mumu-btn${drawerRestartGuard.armed ? ' is-armed' : ''}`}
-                      onClick={drawerRestartGuard.trigger}
-                    >
-                      <RotateCcw size={11} />{drawerRestartGuard.armed ? '再点确认清空' : '清空新局'}
+                    <button type="button" className="mumu-btn" onClick={() => void onClearBans()}>
+                      <RotateCcw size={11} />清空
                     </button>
                   )}
                 </div>

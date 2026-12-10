@@ -27,7 +27,6 @@ import {
   User,
 } from 'lucide-react';
 import { PRODUCT_BRAND } from '../brand/productBrand';
-import { shouldConfirmRestart, useInlineRestartGuard } from '../shared/useInlineRestartGuard';
 import { HUD_CMD_STORAGE_KEY, isHudNewMatchAction } from './hudCommandBridge';
 import { FeedbackTicketModal } from '../components/FeedbackTicketModal';
 import { ImageLightboxModal } from '../components/ImageLightboxModal';
@@ -504,23 +503,6 @@ export default function TelemetryApp({
     }
   }, [activeTab, windowMode]);
 
-  const liteRestartGuard = useInlineRestartGuard({
-    needsConfirm: shouldConfirmRestart({
-      round: liveRound,
-      isLiveMatch: liveView,
-    }),
-    confirmWindowMs: 2400,
-    onRestart: () => {
-      setSysMenuOpen(false);
-      setOpenedKey(null);
-      setPerspective(null);
-      setBossFilter(null);
-      setPreviewFilter(null);
-      setRoundSubMode('match');
-      setTab('cockpit');
-    },
-  });
-
   useEffect(() => {
     const hud = desktopAPI?.hud;
     const offAction = hud?.onAction?.((action) => {
@@ -864,18 +846,6 @@ export default function TelemetryApp({
 
             {sysMenuOpen && (
               <div className="d-sysmenu-popover" role="menu" aria-label="系统与账号菜单">
-                <div className="d-sysmenu-quick-bar">
-                  <button
-                    type="button"
-                    className={`d-sysmenu-restart-btn${liteRestartGuard.armed ? ' is-armed' : ''}`}
-                    data-testid="lite-sysmenu-restart-btn"
-                    onClick={liteRestartGuard.trigger}
-                  >
-                    <RotateCcw size={13} />
-                    <span>{liteRestartGuard.armed ? '再点确认重开' : '重新开局'}</span>
-                    <small>{liteRestartGuard.armed ? '2.4s 内确认' : '回到实时局'}</small>
-                  </button>
-                </div>
                 <div className="d-sysmenu-account">
                   <div className="d-sysmenu-avatar" aria-hidden="true">
                     {plazaSession ? plazaSession.user.nickname.slice(0, 1).toUpperCase() : <User size={14} />}
