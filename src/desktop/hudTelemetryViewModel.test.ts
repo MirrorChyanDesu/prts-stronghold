@@ -17,6 +17,7 @@ import {
   HUD_WAVE_ROW_MAX_ITEMS,
   buildHudBossTeamData,
   buildHudCompanionOverlayData,
+  computeHudV2BossStageKey,
   computePrepReadyState,
   computePrepReminders,
   computeSeatWinStreak,
@@ -31,6 +32,8 @@ import {
   resolveCovenantBondSlug,
   resolveHudChosenWaveRound,
   resolveHudLegacySyncLockTransition,
+  resolveHudV2BossStageTransition,
+  shouldAutoSwitchDpsOnHudV2Expand,
   sortCompanionSeatsToMatchNativeHud,
   writeHudPrepRemindersEnabled,
 } from './hudTelemetryViewModel';
@@ -2947,4 +2950,67 @@ test('HudStripApp v2 renders deck-pool alert chip & bar only in prep when empty/
     initialExpanded: true,
   }));
   assert.doesNotMatch(combatExpanded, /hud-v2-pool-alert-chip|hud-v2-pool-alert-bar/);
+});
+
+test('HUD 2.0 auto-switches to「漏兜·DPS -> 首领 DPS」on Boss round entry, Boss combat start, and every collapsed->expanded transition in Boss round', async () => {
+  const { default: HudStripApp } = await import('./HudStripApp');
+  // 1. Entering R14 prep from R13 normal triggers switchToDps
+  const k13 = computeHudV2BossStageKey({ matchId: 42, round: 13, isBossRibbon: false, isBossCombatActive: false });
+  const k14Prep = computeHudV2BossStageKey({ matchId: 42, round: 14, isBossRibbon: true, isBossCombatActive: false });
+  const tEnterR14 = resolveHudV2BossStageTransition({ prevStageKey: k13, nextStageKey: k14Prep, isBossRibbon: true });
+  assert.equal(tEnterR14.switchToDps, true);
+  assert.equal(tEnterR14.resetToDefault, false);
+
+  // 2. Staying in R14 prep (e.g. user manually switched to 本回合跟打) does NOT yank tab back on rerender
+  const tStayPrep = resolveHudV2BossStageTransition({ prevStageKey: k14Prep, nextStageKey: k14Prep, isBossRibbon: true });
+  assert.equal(tStayPrep.switchToDps, false);
+
+  // 3. Starting R14 Boss combat (boss-prep -> boss-combat) auto-switches back to 首领 DPS even if user checked 本回合跟打 during prep
+  const k14Combat = computeHudV2BossStageKey({ matchId: 42, round: 14, isBossRibbon: true, isBossCombatActive: true });
+  const tStartCombat = resolveHudV2BossStageTransition({ prevStageKey: k14Prep, nextStageKey: k14Combat, isBossRibbon: true });
+  assert.equal(tStartCombat.switchToDps, true);
+
+  // 4. Advancing to R15 Boss (prep or combat) also switches to DPS, and new match R1 resets to default
+  const k15Prep = computeHudV2BossStageKey({ matchId: 42, round: 15, isBossRibbon: true, isBossCombatActive: false });
+  assert.equal(resolveHudV2BossStageTransition({ prevStageKey: k14Combat, nextStageKey: k15Prep, isBossRibbon: true }).switchToDps, true);
+  const kNextMatch = computeHudV2BossStageKey({ matchId: 43, round: 1, isBossRibbon: false, isBossCombatActive: false });
+  const tReset = resolveHudV2BossStageTransition({ prevStageKey: k15Prep, nextStageKey: kNextMatch, isBossRibbon: false });
+  assert.equal(tReset.switchToDps, false);
+  assert.equal(tReset.resetToDefault, true);
+
+  // 5. Expanding collapsed HUD during any Boss round ALWAYS auto-switches to DPS (unless explicit preserveTab, e.g. pool-alert chip)
+  assert.equal(shouldAutoSwitchDpsOnHudV2Expand({ wasExpanded: false, nextExpanded: true, isBossRibbon: true }), true);
+  assert.equal(shouldAutoSwitchDpsOnHudV2Expand({ wasExpanded: false, nextExpanded: true, isBossRibbon: true, preserveTab: true }), false);
+  assert.equal(shouldAutoSwitchDpsOnHudV2Expand({ wasExpanded: true, nextExpanded: true, isBossRibbon: true }), false);
+  assert.equal(shouldAutoSwitchDpsOnHudV2Expand({ wasExpanded: false, nextExpanded: true, isBossRibbon: false }), false);
+  assert.equal(shouldAutoSwitchDpsOnHudV2Expand({ wasExpanded: true, nextExpanded: false, isBossRibbon: true }), false);
+
+  // 6. SSR verification: R15 Boss round expanded without initialRibbonTab lands directly on 漏兜·DPS -> 首领 DPS
+  const r15PrepReport = {
+    capture: { match: 88, round: 15, self: 1, phase: 'prep' },
+    battle_config: { mode_id: 'mode_multi_abyss', boss_id: '乌萨斯的怒火' },
+    boss_rounds: [14, 15],
+    players: { 1: '测试甲', 2: '测试乙', 3: '测试丙', 4: '测试丁' },
+    rounds: { 15: { phase: 'prep', boss_status: 'pending', boss_damage: {} } },
+    lineups: { 1: { seat: 1, round: 15, shop_level: 6, deployed: [], bench: [], equips: [], shop_goods: [], squad: [], active_bonds: [] } },
+  };
+  const r15Html = renderToStaticMarkup(createElement(HudStripApp, {
+    previewState: {
+      open: true,
+      locked: false,
+      scale: 'md',
+      dock: 'center',
+      leftMode: 'auto',
+      collapsed: false,
+      shortcut: '',
+      shortcutAvailable: false,
+      status: 'listening' as const,
+      guide: { compTitle: '测试阵容', round: 15, paceTip: '', bannedCovenants: [], bannedOperators: [] },
+      report: r15PrepReport,
+    },
+    ribbonV2: true,
+    initialExpanded: true,
+  }));
+  assert.match(r15Html, /aria-selected="true"[^>]*>漏兜·DPS<\/button>/);
+  assert.match(r15Html, /aria-selected="true"[^>]*>首领 DPS<\/button>/);
 });

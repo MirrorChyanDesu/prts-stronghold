@@ -1906,3 +1906,51 @@ export function computePrepReminders(
 
   return items.slice(0, 3);
 }
+
+export type HudV2BossStage = 'normal' | 'boss-prep' | 'boss-combat';
+
+export interface HudV2BossStageAction {
+  nextStageKey: string;
+  switchToDps: boolean;
+  resetToDefault: boolean;
+}
+
+export function computeHudV2BossStageKey(params: {
+  matchId: number | string | null | undefined;
+  round: number;
+  isBossRibbon: boolean;
+  isBossCombatActive: boolean;
+}): string {
+  const stage: HudV2BossStage = !params.isBossRibbon
+    ? 'normal'
+    : (params.isBossCombatActive ? 'boss-combat' : 'boss-prep');
+  return `${params.matchId ?? 'none'}:R${Math.max(1, Math.trunc(params.round || 1))}:${stage}`;
+}
+
+export function resolveHudV2BossStageTransition(params: {
+  prevStageKey: string;
+  nextStageKey: string;
+  isBossRibbon: boolean;
+}): HudV2BossStageAction {
+  if (params.nextStageKey === params.prevStageKey) {
+    return { nextStageKey: params.prevStageKey, switchToDps: false, resetToDefault: false };
+  }
+  const prevWasBoss = params.prevStageKey.endsWith(':boss-prep') || params.prevStageKey.endsWith(':boss-combat');
+  if (params.isBossRibbon) {
+    return { nextStageKey: params.nextStageKey, switchToDps: true, resetToDefault: false };
+  }
+  return {
+    nextStageKey: params.nextStageKey,
+    switchToDps: false,
+    resetToDefault: prevWasBoss,
+  };
+}
+
+export function shouldAutoSwitchDpsOnHudV2Expand(params: {
+  wasExpanded: boolean;
+  nextExpanded: boolean;
+  isBossRibbon: boolean;
+  preserveTab?: boolean;
+}): boolean {
+  return !params.wasExpanded && params.nextExpanded && params.isBossRibbon && !params.preserveTab;
+}

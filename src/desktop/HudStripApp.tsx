@@ -46,6 +46,7 @@ import {
   buildHudLeakData,
   buildHudMiniSummary,
   buildHudWavePlan,
+  computeHudV2BossStageKey,
   computePrepReadyState,
   computePrepReminders,
   computeR1LoadoutMismatches,
@@ -57,6 +58,8 @@ import {
   resolveCovenantBondSlug,
   resolveHudChosenWaveRound,
   resolveHudLegacySyncLockTransition,
+  resolveHudV2BossStageTransition,
+  shouldAutoSwitchDpsOnHudV2Expand,
   writeHudPrepRemindersEnabled,
   type HudDockPosition,
   type HudLeftCompanionMode,
@@ -1484,7 +1487,6 @@ export default function HudStripApp({
   const lastRibbonSizeKeyRef = useRef('');
   const lastRibbonCompanionSigRef = useRef('');
   const lastBossAutoKeyRef = useRef('');
-  const userPinnedTabInBossRef = useRef(false);
 
   const dock: HudDockPosition = state.dock ?? localDock;
   const leftMode: HudLeftCompanionMode = state.leftMode ?? localLeftMode;
@@ -1627,13 +1629,20 @@ export default function HudStripApp({
   const effectiveRibbonRound = Math.max(1, Math.min(15, roundNo));
   const isRibbonBossRound = effectiveRibbonRound >= 14 || activeRound?.phase === 'boss' || bossRoundSet.has(effectiveRibbonRound);
   const livePhaseLower = (parsed?.livePhase ?? '').toLowerCase();
+  const isLiveBossCombat = Boolean(
+    parsed
+    && (
+      livePhaseLower === 'boss'
+      || activeRound?.phase === 'boss'
+      || bossTeamData.teamTotal > 0
+      || (bossRound && bossRound.number === effectiveRibbonRound && (bossRound.bossStatus === 'combat' || bossRound.bossStatus === 'settlement'))
+    ),
+  );
   const isLiveBossRibbon = Boolean(
     parsed
     && (
       isRibbonBossRound
-      || livePhaseLower === 'boss'
-      || bossTeamData.teamTotal > 0
-      || (bossRound && bossRound.number === effectiveRibbonRound && (bossRound.bossStatus === 'combat' || bossRound.bossStatus === 'settlement'))
+      || isLiveBossCombat
     ),
   );
   const isLiveCombatLeakRibbon = Boolean(
@@ -1642,30 +1651,32 @@ export default function HudStripApp({
     && (livePhaseLower === 'self' || livePhaseLower === 'combat' || livePhaseLower === 'assist'),
   );
 
-  // Auto-switch expanded panel directly to「漏兜·DPS → 首领 DPS」(图三) when live match enters Boss stage
+  // Auto-switch expanded panel directly to「漏兜·DPS → 首领 DPS」when entering a Boss round or when Boss combat starts
   useEffect(() => {
     if (!isRibbonV2 || initialRibbonTab) return;
-    const stageKey = `${parsed?.match ?? 'none'}:R${effectiveRibbonRound}:${isLiveBossRibbon ? 'boss' : 'normal'}`;
-    if (stageKey === lastBossAutoKeyRef.current) return;
-    const prevWasBoss = lastBossAutoKeyRef.current.endsWith(':boss');
-    lastBossAutoKeyRef.current = stageKey;
-    if (isLiveBossRibbon) {
-      userPinnedTabInBossRef.current = false;
+    const stageKey = computeHudV2BossStageKey({
+      matchId: parsed?.match,
+      round: effectiveRibbonRound,
+      isBossRibbon: isLiveBossRibbon,
+      isBossCombatActive: isLiveBossCombat,
+    });
+    const action = resolveHudV2BossStageTransition({
+      prevStageKey: lastBossAutoKeyRef.current,
+      nextStageKey: stageKey,
+      isBossRibbon: isLiveBossRibbon,
+    });
+    if (action.nextStageKey === lastBossAutoKeyRef.current) return;
+    lastBossAutoKeyRef.current = action.nextStageKey;
+    if (action.switchToDps) {
       setRibbonTab('telem');
       setTelemSubView('dps');
-    } else if (prevWasBoss) {
-      userPinnedTabInBossRef.current = false;
+    } else if (action.resetToDefault) {
       setRibbonTab(isLiteBrand ? 'intel' : 'round');
       setTelemSubView('auto');
     }
-  }, [effectiveRibbonRound, initialRibbonTab, isLiteBrand, isLiveBossRibbon, isRibbonV2, parsed?.match]);
+  }, [effectiveRibbonRound, initialRibbonTab, isLiteBrand, isLiveBossCombat, isLiveBossRibbon, isRibbonV2, parsed?.match]);
 
   const handleSelectRibbonTab = (nextTab: HudRibbonTab) => {
-    if (isLiveBossRibbon && nextTab !== 'telem') {
-      userPinnedTabInBossRef.current = true;
-    } else if (nextTab === 'telem') {
-      userPinnedTabInBossRef.current = false;
-    }
     setRibbonTab(nextTab);
   };
 
@@ -2015,12 +2026,24 @@ export default function HudStripApp({
     }
   }, [hudApi, isGhostDrag, isRibbonV2, isSafeGpu, previewState]);
 
-  const setRibbonExpandedAnimated = (next: boolean) => {
+  const setRibbonExpandedAnimated = (next: boolean, opts?: { preserveTab?: boolean }) => {
     if (closeAnimTimerRef.current !== null) {
       window.clearTimeout(closeAnimTimerRef.current);
       closeAnimTimerRef.current = null;
     }
     if (next) {
+      if (
+        !initialRibbonTab
+        && shouldAutoSwitchDpsOnHudV2Expand({
+          wasExpanded: ribbonExpanded,
+          nextExpanded: true,
+          isBossRibbon: isLiveBossRibbon || isRibbonBossRound,
+          preserveTab: opts?.preserveTab,
+        })
+      ) {
+        setRibbonTab('telem');
+        setTelemSubView('dps');
+      }
       setRibbonClosing(false);
       setRibbonCardMounted(true);
       setRibbonExpanded(true);
@@ -2523,7 +2546,7 @@ export default function HudStripApp({
     const renderTelemSection = () => {
       const hasAnyBossData = bossTeamData.teamTotal > 0 || opRows.length > 0 || isRibbonBossRound;
       const activeSub: 'leak' | 'dps' = telemSubView === 'auto'
-        ? (bossTeamData.teamTotal > 0 || opRows.length > 0 ? 'dps' : 'leak')
+        ? ((isLiveBossRibbon || isRibbonBossRound || bossTeamData.teamTotal > 0 || opRows.length > 0) ? 'dps' : 'leak')
         : telemSubView;
       const maxSeatLeakMetric = Math.max(
         1,
@@ -3231,7 +3254,6 @@ export default function HudStripApp({
                 data-testid="hud-v2-boss-ticker"
                 title="点击直达首领 DPS 与四席战况详情"
                 onClick={() => {
-                  userPinnedTabInBossRef.current = false;
                   setRibbonTab('telem');
                   setTelemSubView('dps');
                   setRibbonExpandedAnimated(true);
@@ -3306,7 +3328,7 @@ export default function HudStripApp({
                 onClick={() => {
                   setRibbonTab('telem');
                   setTelemSubView('leak');
-                  setRibbonExpandedAnimated(true);
+                  setRibbonExpandedAnimated(true, { preserveTab: true });
                 }}
               >
                 {!selfLeakCard
@@ -3345,7 +3367,8 @@ export default function HudStripApp({
                 data-testid="hud-v2-pool-alert-chip"
                 title={deckPoolAlerts.map(a => a.detailLabel).join('\n')}
                 onClick={() => {
-                  if (!ribbonExpanded) setRibbonExpandedAnimated(true);
+                  setRibbonTab(isLiteBrand ? 'intel' : 'round');
+                  if (!ribbonExpanded) setRibbonExpandedAnimated(true, { preserveTab: true });
                 }}
               >
                 <span className="d-hud-v2-pool-alert-chip-label">{deckPoolAlerts[0].ribbonLabel}</span>
@@ -3413,10 +3436,6 @@ export default function HudStripApp({
               data-testid="hud-v2-expand-btn"
               aria-expanded={ribbonExpanded}
               onClick={() => {
-                if (!ribbonExpanded && isLiveBossRibbon && !userPinnedTabInBossRef.current) {
-                  setRibbonTab('telem');
-                  setTelemSubView('dps');
-                }
                 setRibbonExpandedAnimated(!ribbonExpanded);
               }}
             >
