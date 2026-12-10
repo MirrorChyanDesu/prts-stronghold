@@ -20,6 +20,7 @@ import { NpcapSetupBanner } from './NpcapSetupBanner';
 import { updateLiveReport } from './battleReports';
 import { SeatTelemetryStrip } from './SeatTelemetryStrip';
 import {
+  SCOPE_LABELS,
   formatTelemetryRate,
   formatTelemetryTotal,
   isSoloMode,
@@ -56,7 +57,9 @@ test('solo stage demo report parses 4-channel operator telemetry, summons, devic
   assert.equal(isSoloStageMode(report.mode), true);
   assert.equal(isSoloMode(report.mode), true);
   assert.equal(isSoloMode('mode_single_4'), true);
+  assert.equal(isSoloMode('mode_training_2'), true);
   assert.equal(isSoloMode('mode_multi_hard'), false);
+  assert.equal(SCOPE_LABELS.solo_stronghold, 'SOLO · 独立模拟');
   assert.ok(report.telemetry);
   assert.equal(report.telemetry.operators.length, 4);
   assert.equal(report.telemetry.operators[0].name, '维什戴尔');

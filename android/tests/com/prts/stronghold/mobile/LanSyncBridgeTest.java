@@ -78,7 +78,7 @@ public final class LanSyncBridgeTest {
             check(config.getJSONArray("banned_operators").getString(0).equals("砾") &&
                 config.getJSONArray("raw_banned_units").getJSONObject(0).getJSONArray("chess_identifiers").getInt(0) == 88,
                 "LAN resolves and preserves ban identifiers");
-            check("mode_multi".equals(config.getString("mode_id")) && "yanShip".equals(config.getJSONArray("banned_bonds").getString(0)), "report mode and bans");
+            check("".equals(config.getString("mode_id")) && "yanShip".equals(config.getJSONArray("banned_bonds").getString(0)), "report mode and bans");
             check(report.getJSONObject("lineups").length() == 2, "observed seats only");
             check("Seat B".equals(report.getJSONObject("players").getString("2"))
                 && report.getJSONObject("hp").getInt("2") == 9

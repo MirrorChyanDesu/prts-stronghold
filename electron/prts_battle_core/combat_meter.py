@@ -12,6 +12,7 @@ from .operator_catalog import (
     format_diy_placeholder,
     is_stage_device,
     is_summon_token,
+    resolve_mode_info,
     resolve_operator_name,
     resolve_strategist_name,
     resolve_summon_host,
@@ -590,7 +591,7 @@ def build_protocol_telemetry(match_snapshot: Mapping) -> dict | None:
     lineups = match_snapshot.get("lineups") or {}
     config = match_snapshot.get("battle_config") or {}
     mode_id = str(config.get("mode_id") or "")
-    scope = "solo_stronghold" if mode_id.startswith("mode_single_") else "coop_boss"
+    scope = "solo_stronghold" if resolve_mode_info(mode_id).get("is_single") else "coop_boss"
 
     boss_round_candidates = set(match_snapshot.get("boss_rounds") or (14, 15))
     for k, row in rounds.items():
@@ -911,7 +912,7 @@ class ArenaTelemetryCoordinator:
     def _resolve_scope(*, in_stronghold: bool, mode_id: str, phase: str, round_number: int) -> str:
         if not in_stronghold:
             return "solo_stage"
-        if mode_id.startswith("mode_single_"):
+        if resolve_mode_info(mode_id).get("is_single"):
             return "solo_stronghold"
         if phase == "assist":
             return "coop_assist"

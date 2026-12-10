@@ -535,8 +535,8 @@ public class CovenantScanService extends Service {
             final String label = CovenantScanState.currentModeLabel();
             final String doneMsg = "极速模拟".equals(label)
                 ? "极速模拟 18 项盟约已确认（其余 8 项自动标记受限）"
-                : ("单人模拟".equals(label)
-                    ? "单人模拟 26 项盟约已确认（本局共享待命，可直接开回合同步）"
+                : ("规程等级".equals(label)
+                    ? "规程等级 26 项盟约已确认（本局共享待命，可直接开回合同步）"
                     : "26 项盟约已确认（本局共享待命，可直接开回合同步）");
             mainHandler.post(() -> {
                 if (!finished && "covenant".equals(activeMode) && CovenantScanState.matches(currentScanId)) {
@@ -563,11 +563,11 @@ public class CovenantScanService extends Service {
         String modeHint = "";
         if (page.contains("极速模拟") || page.contains("极速")) {
             modeHint = "quick";
-        } else if (page.contains("规程等级") || page.contains("单人模拟") || page.contains("选择一组")) {
+        } else if (page.contains("规程等级") || page.contains("单人模拟") || page.contains("独立模拟") || page.contains("选择一组")) {
             modeHint = "solo";
         }
         boolean headerHint = page.contains("核心盟约") || page.contains("附加盟约") || page.contains("确认本局")
-            || page.contains("极速模拟") || page.contains("规程等级") || page.contains("单人模拟")
+            || page.contains("极速模拟") || page.contains("规程等级") || page.contains("单人模拟") || page.contains("独立模拟")
             || page.contains("选择一组") || page.contains("激活的盟约");
         Map<String, Integer> candidate = new HashMap<>();
         List<CovenantDetector.SubLabelBox> subHits = new ArrayList<>();

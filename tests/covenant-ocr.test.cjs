@@ -199,6 +199,15 @@ test('evaluateOcrLines handles standard 26-covenant scan, quick-mode 18/18 auto-
   assert.deepEqual(soloProbedRes.bannedCovenants, ['炎', '奥术', '迅捷', '灵巧', '坚守', '助力', '奇迹']);
 });
 
+test('独立模拟 confirms the solo header with or without a procedure level', () => {
+  for (const header of ['独立模拟 规程等级15', '独立模拟']) {
+    const screen = buildStandardScreen(new Set(), { header });
+    const result = evaluateOcrLines([screen.lines[0]], screen.bgra, screen.width, screen.height);
+    assert.equal(result.isSoloMode, true);
+    assert.equal(result.headerConfirmed, true);
+  }
+});
+
 test('grey-text OCR substitutions resolve to the canonical covenant', () => {
   for (const [canonical, variants] of Object.entries({ 绝技: ['绝枝','绝妓','绝伎'], 奇迹: ['奇连','奇绩'], 突袭: ['突装','突袋'], 远见: ['远现'], 独行: ['独街'] })) {
     for (const t of variants) assert.equal(extractCovenantBoxesFromLine([{ t, x: 10, y: 160, w: 40, h: 20 }])[0]?.name, canonical);

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BattleBanSyncState } from './battleBanSync';
 import { REPORT_SEATS, type BattleReport, type BattleRound } from './battleReportData';
+import { isSoloMode } from './combatTelemetry';
 import { normalizeOperatorName } from './covenantBonds';
 import { mergeProtocolBossOperatorRows } from './hudTelemetryViewModel';
 
@@ -637,11 +638,7 @@ export function resolveSelfBossTop1Candidate(
     if (h.damage > 0) activeSeats.add(h.seat);
   }
 
-  const isSingleMode = report.mode === 'single_15'
-    || report.mode === 'single_20'
-    || report.mode === 'mode_solo_stage'
-    || report.mode.startsWith('mode_single_')
-    || report.mode === 'mode_training_2';
+  const isSingleMode = isSoloMode(report.mode);
   const isMultiplayer = !isSingleMode && activeSeats.size > 1;
 
   const positiveOfficial = activeRound.bossOfficial.filter(h => h.damage > 0);

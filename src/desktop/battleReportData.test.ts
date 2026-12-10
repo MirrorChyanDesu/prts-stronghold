@@ -2960,3 +2960,24 @@ test('constrained proportional split strictly obeys untriggered <20% / <50% / <8
   assert.equal(a15.allocatedOpRows[1].damage, 815_486);
   assert.equal(a15.allocatedOpRows[1].isEstimated, false);
 });
+
+test('readBattleReport maps official mode IDs and single-tier fallback to canonical catalog labels', () => {
+  const expected: ReadonlyArray<readonly [string, string]> = [
+    ['mode_single_15', '规程等级15'],
+    ['mode_multi_funny', '标准模拟'],
+    ['mode_multi_normal', '险境模拟'],
+    ['mode_multi_hard', '绝境模拟'],
+    ['mode_multi_abyss', '终极模拟'],
+    ['mode_training_2', '入门协议'],
+    ['mode_single_funny', '极速模拟'],
+  ];
+  for (const [modeId, label] of expected) {
+    const parsed = readBattleReport({
+      capture: { match: 1, round: 1, self: 1 },
+      battle_config: { mode_id: modeId },
+      players: { 1: '测试玩家' },
+      rounds: { 1: { phase: 'prep' } },
+    });
+    assert.equal(parsed.difficulty, label, `${modeId} should map to ${label}`);
+  }
+});

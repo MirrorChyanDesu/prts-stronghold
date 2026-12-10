@@ -256,7 +256,7 @@ export function isSoloStageMode(mode?: string): boolean {
 }
 
 export function isSoloMode(mode?: string): boolean {
-  return Boolean(mode && (mode === 'mode_solo_stage' || mode.startsWith('mode_single_')));
+  return Boolean(mode && (mode === 'mode_solo_stage' || mode === 'mode_training_2' || mode.startsWith('mode_single_')));
 }
 
 function readSummon(raw: unknown): SummonTelemetry | null {
@@ -810,7 +810,7 @@ export function formatTelemetryRate(value: number | null | undefined): string {
 
 export const SCOPE_LABELS: Readonly<Record<ArenaScope, string>> = {
   solo_stage: 'SOLO · 单人作战关卡',
-  solo_stronghold: 'SOLO · 单人卫戍规程',
+  solo_stronghold: 'SOLO · 独立模拟',
   coop_defense: 'CO-OP · 本路防守域',
   coop_assist: 'CO-OP · 协防支援域',
   coop_boss: 'BOSS · 首领攻坚域',

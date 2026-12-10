@@ -360,7 +360,7 @@ final class LanHostServer {
             .put("self_operator_peaks", capture.optJSONArray("self_operator_peaks") != null ? capture.getJSONArray("self_operator_peaks") : new JSONArray())
             .put("round_lineups", capture.optJSONObject("round_lineups") != null ? capture.getJSONObject("round_lineups") : new JSONObject())
             .put("battle_config", new JSONObject()
-                .put("mode_id", capture.optString("mode_id").isEmpty() ? (players.length() == 1 ? "mode_single_1" : "mode_multi") : capture.optString("mode_id"))
+                .put("mode_id", capture.optString("mode_id").isEmpty() ? (players.length() == 1 ? "mode_single_1" : "") : capture.optString("mode_id"))
                 .put("stage_id", stageId)
                 .put("banned_bonds", capture.has("banned_bonds") ? capture.getJSONArray("banned_bonds") : bans)
                 .put("banned_operators", capture.has("bannedOperators") ? capture.getJSONArray("bannedOperators") : new JSONArray())

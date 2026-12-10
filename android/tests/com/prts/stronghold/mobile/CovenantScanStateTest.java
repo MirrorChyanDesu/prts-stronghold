@@ -83,8 +83,8 @@ public final class CovenantScanStateTest {
         check(!CovenantScanState.observe(soloPart, "solo"), "单人第1帧");
         check(!CovenantScanState.observe(soloPart, "solo"), "单人第2帧20/26仍等待底排");
         org.json.JSONObject soloMidJson = new org.json.JSONObject(CovenantScanState.json());
-        check(soloMidJson.getString("message").contains("单人模拟：已确认 20/26（核心已齐），请向上轻滑露出底排附加盟约")
-            && soloMidJson.getInt("targetCount") == 26 && "单人模拟".equals(soloMidJson.getString("modeLabel")),
+        check(soloMidJson.getString("message").contains("规程等级：已确认 20/26（核心已齐），请向上轻滑露出底排附加盟约")
+            && soloMidJson.getInt("targetCount") == 26 && "规程等级".equals(soloMidJson.getString("modeLabel")),
             "单人模拟 20/26 提示文案与 JSON 字段准确: " + soloMidJson);
         for (String s : CovenantDetector.SUB_NAMES) soloPart.put(s, -1);
         check(!CovenantScanState.observe(soloPart, "solo"), "底排6项第1帧");
@@ -93,6 +93,12 @@ public final class CovenantScanStateTest {
         check(CovenantScanState.json().contains("\"status\":\"ready\"") && CovenantScanState.json().contains("\"complete\":true"),
             "单人模拟 26/26 状态为 ready");
 
-        System.out.println("PASS " + checks + " scan-state lifecycle & quick/solo mode checks.");
+        CovenantScanState.reset();
+        CovenantScanState.begin();
+        CovenantScanState.set("scanning", "测试标准模拟");
+        CovenantScanState.observe(soloPart, "standard");
+        check("标准模拟".equals(CovenantScanState.currentModeLabel()), "standard hint 显示标准模拟");
+
+        System.out.println("PASS " + checks + " scan-state lifecycle & mode checks.");
     }
 }

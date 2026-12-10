@@ -255,7 +255,7 @@ test('applyLanSync 支持线上广场阵容选定与 buildLanJournalImportPayloa
 
   const tabletLikeReport = readBattleReport({
     capture: { match: 1, round: 14, self: 1 },
-    battle_config: { mode_id: 'mode_multi' },
+    battle_config: { mode_id: 'mode_multi_normal' },
     players: { 1: '平板主端' },
     rounds: {
       14: { phase: 'boss', self_leaks: 0, leaks: { 1: 0 }, assists_others: { 1: 2 }, uncovered_leaks: { 1: 0 } },

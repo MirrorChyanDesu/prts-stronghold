@@ -43,12 +43,12 @@ final class CovenantScanState {
             targetCount = 18;
         } else if ("solo".equals(modeHint)) {
             if (!"极速模拟".equals(modeLabel)) {
-                modeLabel = "单人模拟";
+                modeLabel = "规程等级";
                 targetCount = CovenantDetector.NAMES.length;
             }
         } else if ("standard".equals(modeHint)) {
             if (modeLabel.isEmpty()) {
-                modeLabel = "标准模式";
+                modeLabel = "标准模拟";
                 targetCount = CovenantDetector.NAMES.length;
             }
         }
@@ -84,7 +84,7 @@ final class CovenantScanState {
         }
 
         // 未带 hint 时若已确认恰好 8 核心 + 10 附加共 18 项且连续 3 帧无新增，自动识别为极速模拟
-        if (!"极速模拟".equals(modeLabel) && !"单人模拟".equals(modeLabel)
+        if (!"极速模拟".equals(modeLabel) && !"规程等级".equals(modeLabel)
             && coreConfirmed == 8 && subConfirmed == 10 && curConfirmed == 18 && stableFrames >= 3) {
             modeLabel = "极速模拟";
             targetCount = 18;
@@ -102,11 +102,11 @@ final class CovenantScanState {
 
         if ("极速模拟".equals(modeLabel)) {
             message = "极速模拟：已确认 " + curConfirmed + "/18 个盟约，请保持画面";
-        } else if ("单人模拟".equals(modeLabel)) {
+        } else if ("规程等级".equals(modeLabel)) {
             if (coreConfirmed >= 10 && curConfirmed >= 18 && curConfirmed < CovenantDetector.NAMES.length) {
-                message = "单人模拟：已确认 " + curConfirmed + "/26（核心已齐），请向上轻滑露出底排附加盟约，或点「停止」直接按已识别选阵";
+                message = "规程等级：已确认 " + curConfirmed + "/26（核心已齐），请向上轻滑露出底排附加盟约，或点「停止」直接按已识别选阵";
             } else {
-                message = "单人模拟：已确认 " + curConfirmed + "/26 个盟约，请停留总览或向上轻滑露出底排";
+                message = "规程等级：已确认 " + curConfirmed + "/26 个盟约，请停留总览或向上轻滑露出底排";
             }
         } else {
             message = "已确认 " + curConfirmed + "/" + targetCount + " 个盟约，请停留总览并露出最下排";

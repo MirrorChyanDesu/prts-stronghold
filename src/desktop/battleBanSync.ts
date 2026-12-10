@@ -701,7 +701,7 @@ const LEGACY_OCR_SCROLL_HINT = '请向下滚动查看其余附加盟约后再次
 
 /**
  * 面向存量桌面底壳（如 3.1.0 / 3.1.1）的前端热更补强：
- * 单人规程核心盟约始终为固定 5 激活 vs 5 受限（含低规程等级 Lv.1~5 的 0~3 附加受限局）。
+ * 独立模拟·规程等级核心盟约始终为固定 5 激活 vs 5 受限（含低规程等级 Lv.1~5 的 0~3 附加受限局）。
  * 当旧底壳已识别 25/26、仅漏单字「炎」等 1 个核心盟约时，前端直接补齐第 10 个核心盟约并升级为 26/26 已读全。
  */
 export function upgradeLegacySoloOcrState(ocr: CovenantOcrState): CovenantOcrState {

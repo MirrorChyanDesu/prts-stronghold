@@ -1504,6 +1504,20 @@ class _SyntheticMemory:
 
 
 class CombatMeterAndInspectorTests(unittest.TestCase):
+    def test_boss_telemetry_scope_uses_catalog_mode(self):
+        from electron.prts_battle_core.combat_meter import ArenaTelemetryCoordinator, build_protocol_telemetry
+
+        for mode_id, expected in [('mode_training_2', 'solo_stronghold'), ('mode_multi_hard', 'coop_boss')]:
+            with self.subTest(mode_id=mode_id):
+                telemetry = build_protocol_telemetry({
+                    'battle_config': {'mode_id': mode_id},
+                    'rounds': {14: {'boss_hp': 1000, 'boss_timeline': [[1, 100], [2, 110]]}},
+                })
+                self.assertEqual(expected, telemetry['scope'])
+                scope = ArenaTelemetryCoordinator._resolve_scope(
+                    in_stronghold=True, mode_id=mode_id, phase='boss', round_number=14)
+                self.assertEqual(expected, scope)
+
     def test_three_rate_calibers_summon_rollup_trap_isolation_and_pause_invariance(self):
         from electron.prts_battle_core.combat_meter import (
              ArenaTelemetryCoordinator, BattleFrameSample, CombatMeter, EnemySample, UnitSample,

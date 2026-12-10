@@ -640,7 +640,7 @@ test('R4A-P0-1 / P1-6a / P2-5a: export Boss operator share matches full team den
   // Solo mode clean round never prints 四路零漏 or 在场1路零漏
   const soloClean = renderBattleReportHtml(summary({
     capture: { self: 1 },
-    battle_config: { mode_id: 'mode_single_hard' },
+    battle_config: { mode_id: 'mode_single_15' },
     players: { 1: '单人玩家' },
     rounds: {
       3: { phase: 'settle', leaks_status: 'reported', leaks: { 1: 0 }, self_leaks: 0 },

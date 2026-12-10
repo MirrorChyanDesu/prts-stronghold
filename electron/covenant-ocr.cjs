@@ -928,8 +928,8 @@ function evaluateOcrLines(lines, bgra, width, height, options = {}) {
   const compactText = flatText.replace(/\s+/g, '');
   const isQuickMode = /极速模拟/.test(compactText);
   const isSoloGroupChoice = /请选择一组|未被选择的盟约/.test(compactText);
-  const isSoloMode = !isQuickMode && (/单人模拟|规程等级/.test(compactText) || isSoloGroupChoice);
-  const headerConfirmed = /确认.?局信息|核心盟约|附加盟约|极速模拟|单人模拟|规程等级|激活的盟约/.test(compactText) || isSoloGroupChoice;
+  const isSoloMode = !isQuickMode && (/单人模拟|独立模拟|规程等级/.test(compactText) || isSoloGroupChoice);
+  const headerConfirmed = /确认.?局信息|核心盟约|附加盟约|极速模拟|单人模拟|独立模拟|规程等级|激活的盟约/.test(compactText) || isSoloGroupChoice;
 
   const gridHits = new Map();
   const confirmedNames = new Set();

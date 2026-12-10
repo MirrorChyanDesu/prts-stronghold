@@ -1054,11 +1054,11 @@ const TOOL_TABS: {
 ];
 
 const BOSS_DIFF_LABELS: readonly (readonly [keyof PactBoss['hpByMode'], string])[] = [
-  ['abyss', '合作深渊'],
-  ['hard', '合作困难'],
-  ['normal', '合作普通'],
-  ['single20', '单人20'],
-  ['single15', '单人15'],
+  ['abyss', '终极模拟'],
+  ['hard', '绝境模拟'],
+  ['normal', '险境模拟'],
+  ['single20', '规程等级20'],
+  ['single15', '规程等级15'],
 ];
 
 export const PactEncyclopediaHub: React.FC<PactEncyclopediaHubProps> = React.memo(({

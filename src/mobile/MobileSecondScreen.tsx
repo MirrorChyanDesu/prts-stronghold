@@ -621,7 +621,7 @@ export function MobileSecondScreen({
                     <span className="ms-card-title-nowrap"><b className="d-prts-slash">//</b>R{String(liveRound).padStart(2, '0')} 战报与出怪实时态势</span>
                     <small>
                       {report
-                        ? `${report.rounds.length} 回合 · ${solo ? '单人' : '四人'}${report.difficulty ? ` · ${report.difficulty}` : ''}`
+                        ? `${report.rounds.length} 回合 · ${solo ? '独立模拟' : '同盟模拟'}${report.difficulty ? ` · ${report.difficulty}` : ''}`
                         : '待开局同步'}
                     </small>
                   </header>

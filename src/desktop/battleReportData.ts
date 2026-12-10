@@ -944,7 +944,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     livePhase, liveState, self, mode, stageId,
     selfBySettlement: self !== null && capture?.self_basis === 'help',
     selfManual: false,
-    difficulty: modeName || (single ? `单人规程 Lv.${single[1]}` : stageName || (Object.hasOwn(modes, mode) ? modes[mode] : '')),
+    difficulty: modeName || (single ? `规程等级${single[1]}` : stageName || (Object.hasOwn(modes, mode) ? modes[mode] : '')),
     ...(catalogVersion ? { catalogVersion } : {}),
     boss: text(config?.boss_id), hiddenBoss: text(config?.hidden_boss_id),
     bossRounds,
