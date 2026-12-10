@@ -1,15 +1,27 @@
 // 青逝痕 Tenkinoko 制作
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PlazaApiError } from '../shared/plazaApi';
 import { readBattleReport } from './battleReportData';
 import type { ReportRecord } from './battleReports';
 import {
   buildAnonymousMetaPayloadFromMobileCapture,
   buildAnonymousMetaPayloadFromRecord,
+  consumeBackfillDailyQuota,
+  enqueuePendingMobileMeta,
+  flushPendingMobileMetaQueue,
+  getBackfillDailyUsed,
+  getRemainingBackfillDailyQuota,
   hasMetaMatchSubmitted,
   isMetaTelemetryEnabled,
+  isMobileCaptureTerminalForMeta,
   isReportTerminalForMeta,
   markMetaMatchSubmitted,
+  META_BACKFILL_WINDOW_MS,
+  readPendingMobileMetaQueue,
+  runLocalHistoryMetaBackfill,
+  selectLocalRecordsForMetaBackfill,
+  sendAnonymousMetaPayloadDetailed,
   sendAnonymousMetaPayloadOnce,
   setMetaTelemetryEnabled,
   sha256Hex32,
@@ -31,9 +43,13 @@ function makeMemoryLocalStorage(): Storage {
 
 function makeSampleRecord(overrides: {
   key?: string;
+  storageId?: string;
+  match?: number;
   modeId?: string;
+  catalogVersion?: string;
   self?: number;
   seenAt?: number;
+  round?: number;
   defeatedBossRounds?: number[];
   eliminated?: Record<number, number>;
   names?: Record<number, string>;
@@ -43,16 +59,43 @@ function makeSampleRecord(overrides: {
   const modeId = overrides.modeId ?? 'mode_multi_abyss';
   const defeated = overrides.defeatedBossRounds ?? [14, 15];
   const withBonds = overrides.withBonds ?? true;
+  const round = overrides.round ?? Math.max(14, ...(defeated.length ? defeated : [6]));
+  const match = overrides.match ?? 88;
+  const roundsObj = round < 3
+    ? {
+        1: { phase: 'settle', boss_status: 'none', boss_damage: {}, boss_official: [] },
+        [round]: { phase: 'settle', boss_status: 'none', boss_damage: {}, boss_official: [] },
+      }
+    : {
+        14: {
+          phase: 'settle',
+          boss_status: 'reported',
+          boss_damage: { 1: 4200000, 2: 3800000, 3: 1000000, 4: 1000000 },
+          boss_official: [
+            { player: self, identifier: 29, char_id: 'char_4009_irene', operator_name: '艾丽妮', damage: 2800000 },
+            { player: self, identifier: 96, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 1400000 },
+          ],
+        },
+        15: {
+          phase: 'settle',
+          boss_status: 'reported',
+          boss_damage: { 1: 5000000, 2: 5000000 },
+          boss_official: [
+            { player: self, identifier: 29, char_id: 'char_4009_irene', operator_name: '艾丽妮', damage: 3500000 },
+            { player: self, identifier: 96, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 1500000 },
+          ],
+        },
+      };
   const raw = {
     capture: {
-      match: 88,
-      round: Math.max(14, ...(defeated.length ? defeated : [6])),
+      match,
+      round,
       self,
     },
     battle_config: {
       mode_id: modeId,
       stage_id: 'act3autochess_m03',
-      catalog_version: 'V3_1_1',
+      catalog_version: overrides.catalogVersion ?? 'V3_1_1',
       boss_id: '乌萨斯的怒火',
       banned_bonds: ['victoriaShip', 'kjeragShip'],
       banned_char_ids: ['char_002_amiya', 'char_1035_wisdel'],
@@ -61,30 +104,11 @@ function makeSampleRecord(overrides: {
     defeated_boss_rounds: defeated,
     players: overrides.names ?? { 1: '敏感玩家A', 2: '敏感队友B', 3: '敏感队友C', 4: '敏感队友D' },
     eliminated: overrides.eliminated ?? {},
-    rounds: {
-      14: {
-        phase: 'settle',
-        boss_status: 'reported',
-        boss_damage: { 1: 4200000, 2: 3800000, 3: 1000000, 4: 1000000 },
-        boss_official: [
-          { player: self, identifier: 29, char_id: 'char_4009_irene', operator_name: '艾丽妮', damage: 2800000 },
-          { player: self, identifier: 96, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 1400000 },
-        ],
-      },
-      15: {
-        phase: 'settle',
-        boss_status: 'reported',
-        boss_damage: { 1: 5000000, 2: 5000000 },
-        boss_official: [
-          { player: self, identifier: 29, char_id: 'char_4009_irene', operator_name: '艾丽妮', damage: 3500000 },
-          { player: self, identifier: 96, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 1500000 },
-        ],
-      },
-    },
+    rounds: roundsObj,
     lineups: {
       [self]: {
         seat: self,
-        round: 15,
+        round,
         shop_level: 6,
         skill_id: 'aceffect_band_01',
         strategist: '可露希尔',
@@ -130,8 +154,8 @@ function makeSampleRecord(overrides: {
   };
   const parsed = readBattleReport(raw)!;
   return {
-    key: overrides.key ?? 'live:1:88',
-    storageId: overrides.key ?? 'match-88',
+    key: overrides.key ?? `live:1:${match}`,
+    storageId: overrides.storageId ?? overrides.key ?? `match-${match}`,
     report: parsed,
     label: '终极模拟',
     seenAt: overrides.seenAt ?? SEQ1_TS,
@@ -345,4 +369,299 @@ test('mobile capture payload builder handles valid mode and gracefully skips mis
   assert.equal(payload.primaryArchetype, '炎');
   assert.equal(payload.clearedR14, true);
   assert.equal(payload.clearedR15, true);
+
+  // Android native BattleCaptureState.json() emits snake_case mode_id & stage_id
+  const snakeCaseNative = { ...baseCap, mode_id: 'mode_multi_abyss', stage_id: 'act3autochess_m03' };
+  const snakePayload = await buildAnonymousMetaPayloadFromMobileCapture(snakeCaseNative, SEQ1_TS);
+  assert.ok(snakePayload);
+  assert.equal(snakePayload.modeId, 'mode_multi_abyss');
+  assert.equal(snakePayload.playType, 'ally');
+
+  // Ally matchDedupeHash aligns with startedAt anchor (matching PC entry.seenAt)
+  const settledLater = { ...snakeCaseNative, updatedAt: SEQ1_TS + 2_400_000 };
+  const pLater = await buildAnonymousMetaPayloadFromMobileCapture(settledLater, SEQ1_TS);
+  assert.ok(pLater);
+  assert.equal(pLater.matchDedupeHash, snakePayload.matchDedupeHash);
+
+  // isMobileCaptureTerminalForMeta handles R15, 14-round R14, quick R9, elimination, and does not prematurely fire R14 on 15-round mode
+  assert.equal(isMobileCaptureTerminalForMeta({ ...baseCap, mode_id: 'mode_multi_abyss', round: 14 }), false);
+  assert.equal(isMobileCaptureTerminalForMeta({ ...baseCap, mode_id: 'mode_multi_abyss', round: 15 }), true);
+  assert.equal(isMobileCaptureTerminalForMeta({ ...baseCap, mode_id: 'mode_multi_funny', round: 14 }), true);
+  assert.equal(isMobileCaptureTerminalForMeta({ ...baseCap, mode_id: 'mode_single_funny', round: 9 }), true);
+  assert.equal(
+    isMobileCaptureTerminalForMeta({ ...baseCap, mode_id: 'mode_multi_abyss', round: 6, selfHp: 0, boss: undefined }),
+    true,
+  );
+});
+
+test('sendAnonymousMetaPayloadDetailed distinguishes submitted, duplicate, throttled, 429, 400 and network errors', async () => {
+  const orig = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', { value: makeMemoryLocalStorage(), configurable: true });
+  try {
+    const payload = (await buildAnonymousMetaPayloadFromRecord(makeSampleRecord()))!;
+
+    // 202 daily_cap_reached must NOT mark submitted so future session/day can backfill it
+    const throttled = await sendAnonymousMetaPayloadDetailed('k-throttled', payload, async () => ({
+      ok: true,
+      accepted: false,
+      throttled: true,
+      reason: 'daily_cap_reached',
+    }));
+    assert.equal(throttled, 'throttled');
+    assert.equal(hasMetaMatchSubmitted('k-throttled'), false);
+    assert.equal(
+      await sendAnonymousMetaPayloadOnce('k-throttled', payload, async () => ({
+        ok: true,
+        accepted: false,
+        throttled: true,
+        reason: 'daily_cap_reached',
+      })),
+      false,
+    );
+    assert.equal(hasMetaMatchSubmitted('k-throttled'), false);
+
+    // 429 rate_limited must NOT mark submitted
+    const limited = await sendAnonymousMetaPayloadDetailed('k-429', payload, async () => {
+      throw new PlazaApiError('rate_limited', 429, 'rate_limited');
+    });
+    assert.equal(limited, 'rate_limited');
+    assert.equal(hasMetaMatchSubmitted('k-429'), false);
+
+    // 400 schema rejection marks handled so malformed local file will not loop forever
+    const invalid = await sendAnonymousMetaPayloadDetailed('k-400', payload, async () => {
+      throw new PlazaApiError('invalid_field', 400, 'invalid_field');
+    });
+    assert.equal(invalid, 'invalid');
+    assert.equal(hasMetaMatchSubmitted('k-400'), true);
+
+    // duplicate & ignored mark submitted cleanly
+    assert.equal(
+      await sendAnonymousMetaPayloadDetailed('k-dup', payload, async () => ({ ok: true, accepted: false, duplicate: true })),
+      'duplicate',
+    );
+    assert.equal(hasMetaMatchSubmitted('k-dup'), true);
+    assert.equal(
+      await sendAnonymousMetaPayloadDetailed('k-ign', payload, async () => ({ ok: true, ignored: true })),
+      'ignored',
+    );
+    assert.equal(hasMetaMatchSubmitted('k-ign'), true);
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', { value: orig, configurable: true });
+  }
+});
+
+test('selectLocalRecordsForMetaBackfill filters by 7d window, active sequence, min round, and dedupe keys', () => {
+  const orig = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', { value: makeMemoryLocalStorage(), configurable: true });
+  try {
+    const nowMs = SEQ1_TS + 2 * 86_400_000;
+    const recentNew = makeSampleRecord({
+      key: 'saved:r-new',
+      storageId: 'r-new',
+      seenAt: nowMs - 10 * 60_000,
+    });
+    const recentR14Exit = makeSampleRecord({
+      key: 'saved:r-r14',
+      storageId: 'r-r14',
+      seenAt: nowMs - 2 * 86_400_000,
+      round: 14,
+      defeatedBossRounds: [14],
+    });
+    const tooOld = makeSampleRecord({
+      key: 'saved:r-old',
+      storageId: 'r-old',
+      seenAt: nowMs - META_BACKFILL_WINDOW_MS - 60_000,
+    });
+    const seq0Record = makeSampleRecord({
+      key: 'saved:r-seq0',
+      storageId: 'r-seq0',
+      catalogVersion: 'V3_1',
+      seenAt: nowMs - 60_000,
+    });
+    // Force seq0 via catalogVersion + seq0 marker
+    seq0Record.report.catalogVersion = 'V3_1';
+    seq0Record.report.lineups[1]!.squad = [{ charId: 'char_455_nothin', chessId: 'chess_char_3_20_a', name: '乌有', covenants: [], isBanned: false }];
+    const demoRecord = makeSampleRecord({
+      key: 'demo:sample',
+      storageId: 'demo:sample',
+      seenAt: nowMs - 60_000,
+    });
+    const r2Abort = makeSampleRecord({
+      key: 'saved:r-short',
+      storageId: 'r-short',
+      round: 2,
+      defeatedBossRounds: [],
+      seenAt: nowMs - 60_000,
+    });
+    const alreadySubmitted = makeSampleRecord({
+      key: 'saved:r-done',
+      storageId: 'r-done',
+      seenAt: nowMs - 30_000,
+    });
+    const activeLive = makeSampleRecord({
+      key: 'saved:r-live',
+      storageId: 'r-live',
+      seenAt: nowMs - 5_000,
+    });
+    markMetaMatchSubmitted('r-done');
+
+    const picked = selectLocalRecordsForMetaBackfill(
+      [recentR14Exit, tooOld, seq0Record, demoRecord, r2Abort, alreadySubmitted, activeLive, recentNew],
+      { nowMs, excludeKeys: new Set(['r-live']) },
+    );
+
+    // Ordered newest first; includes R14 exit-to-lobby match; excludes old/seq0/demo/short/submitted/live
+    assert.deepEqual(
+      picked.map(r => r.storageId),
+      ['r-new', 'r-r14'],
+    );
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', { value: orig, configurable: true });
+  }
+});
+
+test('runLocalHistoryMetaBackfill paces uploads, enforces session/daily UTC caps, and stops cleanly on rate limits or network outages', async () => {
+  const orig = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', { value: makeMemoryLocalStorage(), configurable: true });
+  try {
+    const nowMs = SEQ1_TS + 3 * 86_400_000;
+    const history = [1, 2, 3, 4].map(i =>
+      makeSampleRecord({
+        key: `saved:m-${i}`,
+        storageId: `m-${i}`,
+        match: i,
+        seenAt: nowMs - (5 - i) * 3_600_000,
+      }),
+    );
+
+    const sleeps: number[] = [];
+    const sentOrder: string[] = [];
+    const res1 = await runLocalHistoryMetaBackfill({
+      getHistory: () => history,
+      now: () => nowMs,
+      intervalMs: 6500,
+      maxPerSession: 2,
+      maxPerDay: 3,
+      sleep: async ms => { sleeps.push(ms); },
+      submitImpl: async payload => {
+        sentOrder.push(payload.matchDedupeHash);
+        return { ok: true, accepted: true };
+      },
+    });
+    assert.equal(res1.stoppedReason, 'session_cap');
+    assert.equal(res1.submitted, 2);
+    assert.deepEqual(sleeps, [6500]);
+    assert.equal(hasMetaMatchSubmitted('m-4'), true);
+    assert.equal(hasMetaMatchSubmitted('m-3'), true);
+    assert.equal(hasMetaMatchSubmitted('m-2'), false);
+    assert.equal(getBackfillDailyUsed(nowMs), 2);
+    assert.equal(getRemainingBackfillDailyQuota(nowMs, 3), 1);
+
+    // Next session same UTC day -> hits daily_cap after 1 more match
+    const res2 = await runLocalHistoryMetaBackfill({
+      getHistory: () => history,
+      now: () => nowMs,
+      intervalMs: 0,
+      maxPerSession: 10,
+      maxPerDay: 3,
+      sleep: async () => {},
+      submitImpl: async () => ({ ok: true, accepted: false, duplicate: true }),
+    });
+    assert.equal(res2.stoppedReason, 'daily_cap');
+    assert.equal(res2.duplicate, 1);
+    assert.equal(hasMetaMatchSubmitted('m-2'), true);
+    assert.equal(hasMetaMatchSubmitted('m-1'), false);
+
+    // Next UTC day -> quota resets and uploads final remaining local report
+    const nextDayMs = nowMs + 86_400_000;
+    assert.equal(getRemainingBackfillDailyQuota(nextDayMs, 3), 3);
+    const res3 = await runLocalHistoryMetaBackfill({
+      getHistory: () => history,
+      now: () => nextDayMs,
+      intervalMs: 0,
+      maxPerSession: 10,
+      maxPerDay: 3,
+      sleep: async () => {},
+      submitImpl: async () => ({ ok: true, accepted: true }),
+    });
+    assert.equal(res3.stoppedReason, 'completed');
+    assert.equal(res3.submitted, 1);
+    assert.equal(hasMetaMatchSubmitted('m-1'), true);
+
+    // Throttled / 429 / consecutive network errors stop immediately without marking failed matches submitted
+    const extra = [10, 11, 12].map(i =>
+      makeSampleRecord({ key: `saved:x-${i}`, storageId: `x-${i}`, match: i, seenAt: nextDayMs - i * 60_000 }),
+    );
+    const resThrottled = await runLocalHistoryMetaBackfill({
+      getHistory: () => extra,
+      now: () => nextDayMs,
+      intervalMs: 0,
+      sleep: async () => {},
+      submitImpl: async () => ({ ok: true, accepted: false, throttled: true, reason: 'daily_cap_reached' }),
+    });
+    assert.equal(resThrottled.stoppedReason, 'throttled');
+    assert.equal(resThrottled.attempted, 1);
+    assert.equal(hasMetaMatchSubmitted('x-10'), false);
+
+    const res429 = await runLocalHistoryMetaBackfill({
+      getHistory: () => extra,
+      now: () => nextDayMs,
+      intervalMs: 0,
+      sleep: async () => {},
+      submitImpl: async () => { throw new PlazaApiError('rate_limited', 429, 'rate_limited'); },
+    });
+    assert.equal(res429.stoppedReason, 'rate_limited');
+    assert.equal(res429.attempted, 1);
+    assert.equal(hasMetaMatchSubmitted('x-10'), false);
+
+    let netCalls = 0;
+    const resNet = await runLocalHistoryMetaBackfill({
+      getHistory: () => extra,
+      now: () => nextDayMs,
+      intervalMs: 0,
+      sleep: async () => {},
+      submitImpl: async () => {
+        netCalls += 1;
+        throw new Error('offline');
+      },
+    });
+    assert.equal(resNet.stoppedReason, 'network_error');
+    assert.equal(netCalls, 2);
+    assert.equal(hasMetaMatchSubmitted('x-10'), false);
+    assert.equal(hasMetaMatchSubmitted('x-11'), false);
+    assert.equal(consumeBackfillDailyQuota(nextDayMs, 0), 1);
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', { value: orig, configurable: true });
+  }
+});
+
+test('mobile local pending queue persists offline matches and flushes on next startup', async () => {
+  const orig = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', { value: makeMemoryLocalStorage(), configurable: true });
+  try {
+    const nowMs = SEQ1_TS + 86_400_000;
+    const payload = (await buildAnonymousMetaPayloadFromRecord(makeSampleRecord({ seenAt: nowMs - 60_000 })))!;
+    // Simulate an expired match saved 8 days ago, followed by a seq0 match and a recent active-seq match
+    enqueuePendingMobileMeta('mobile:3:300', payload, nowMs - META_BACKFILL_WINDOW_MS - 10_000);
+    enqueuePendingMobileMeta('mobile:2:200', { ...payload, catalogVersion: 'seq0' }, nowMs - 30_000);
+    enqueuePendingMobileMeta('mobile:1:100', payload, nowMs - 60_000);
+
+    // Only recent active-sequence entry remains readable
+    const queued = readPendingMobileMetaQueue(nowMs);
+    assert.deepEqual(queued.map(q => q.key), ['mobile:1:100']);
+
+    // Startup flush uploads and removes entry cleanly
+    const flushed = await flushPendingMobileMetaQueue({
+      now: () => nowMs,
+      intervalMs: 0,
+      sleep: async () => {},
+      submitImpl: async () => ({ ok: true, accepted: true }),
+    });
+    assert.equal(flushed.stoppedReason, 'completed');
+    assert.equal(flushed.submitted, 1);
+    assert.equal(hasMetaMatchSubmitted('mobile:1:100'), true);
+    assert.equal(readPendingMobileMetaQueue(nowMs).length, 0);
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', { value: orig, configurable: true });
+  }
 });

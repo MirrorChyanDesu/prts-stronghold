@@ -2,10 +2,12 @@
 // Anonymous, zero-PII settled match summary reporter for `/api/v1/meta/submit`.
 // Default ON with no blocking popup; silently drops on network failure without retry loops.
 
+import { CURRENT_SEQUENCE_ID, type CompSequenceId } from '../data/seasonMeta';
 import { ALL_CORE_COVENANT_NAMES } from '../data/strongholdData';
 import { resolveUniequipModule } from '../data/uniequipModuleMap';
 import type { MobileCaptureState } from '../mobile/MobileCapturePanel';
 import {
+  PlazaApiError,
   submitAnonymousMetaTelemetry,
   type AnonymousMetaCoreOperator,
   type AnonymousMetaSubmitPayload,
@@ -28,7 +30,54 @@ import { isSoloMode } from './combatTelemetry';
 const ENABLED_STORAGE_KEY = 'prts:meta-telemetry-enabled:v1';
 const SOLO_SALT_STORAGE_KEY = 'prts:meta-solo-salt:v1';
 const SUBMITTED_KEYS_STORAGE_KEY = 'prts:meta-submitted:v1';
+const BACKFILL_QUOTA_STORAGE_KEY = 'prts:meta-backfill-quota:v1';
+const MOBILE_PENDING_QUEUE_STORAGE_KEY = 'prts:meta-pending-queue:v1';
 const MAX_SUBMITTED_KEYS = 400;
+const MAX_MOBILE_PENDING_QUEUE = 20;
+
+export const META_BACKFILL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+export const META_BACKFILL_FUTURE_SKEW_MS = 5 * 60 * 1000;
+export const META_BACKFILL_MIN_ROUND = 3;
+export const META_BACKFILL_INITIAL_DELAY_MIN_MS = 4000;
+export const META_BACKFILL_INITIAL_DELAY_JITTER_MS = 4000;
+export const META_BACKFILL_INTERVAL_MS = 6500;
+export const META_BACKFILL_MAX_PER_SESSION = 20;
+export const META_BACKFILL_MAX_PER_DAY = 25;
+export const META_BACKFILL_MAX_CONSECUTIVE_NETWORK_ERRORS = 2;
+
+export type MetaSubmitOutcome =
+  | 'submitted'
+  | 'duplicate'
+  | 'ignored'
+  | 'throttled'
+  | 'rate_limited'
+  | 'invalid'
+  | 'network_error'
+  | 'skipped';
+
+export interface LocalMetaBackfillSummary {
+  attempted: number;
+  submitted: number;
+  duplicate: number;
+  ignored: number;
+  invalid: number;
+  skipped: number;
+  stoppedReason:
+    | 'completed'
+    | 'disabled'
+    | 'aborted'
+    | 'session_cap'
+    | 'daily_cap'
+    | 'rate_limited'
+    | 'throttled'
+    | 'network_error';
+}
+
+export interface PendingMobileMetaItem {
+  key: string;
+  savedAt: number;
+  payload: AnonymousMetaSubmitPayload;
+}
 
 const ALLOWED_ALLY_MODES = new Set([
   'mode_multi_abyss',
@@ -130,6 +179,47 @@ export function markMetaMatchSubmitted(key: string): void {
   } catch {
     // ignore quota errors
   }
+}
+
+function utcDayKey(nowMs: number): string {
+  const safe = Number.isFinite(nowMs) ? nowMs : Date.now();
+  return new Date(safe).toISOString().slice(0, 10);
+}
+
+export function getBackfillDailyUsed(nowMs = Date.now()): number {
+  try {
+    if (typeof localStorage === 'undefined') return 0;
+    const raw = localStorage.getItem(BACKFILL_QUOTA_STORAGE_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as { day?: unknown; count?: unknown };
+    if (parsed?.day !== utcDayKey(nowMs)) return 0;
+    const count = Number(parsed.count);
+    return Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function getRemainingBackfillDailyQuota(
+  nowMs = Date.now(),
+  maxPerDay = META_BACKFILL_MAX_PER_DAY,
+): number {
+  const cap = Number.isFinite(maxPerDay) && maxPerDay > 0 ? Math.trunc(maxPerDay) : 0;
+  return Math.max(0, cap - getBackfillDailyUsed(nowMs));
+}
+
+export function consumeBackfillDailyQuota(nowMs = Date.now(), delta = 1): number {
+  const step = Number.isFinite(delta) && delta > 0 ? Math.trunc(delta) : 0;
+  const day = utcDayKey(nowMs);
+  const next = getBackfillDailyUsed(nowMs) + step;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(BACKFILL_QUOTA_STORAGE_KEY, JSON.stringify({ day, count: next }));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return next;
 }
 
 // Pure-JS SHA-256 fallback for environments where WebCrypto subtle is unavailable (e.g. non-secure HTTP)
@@ -548,20 +638,77 @@ export async function buildAnonymousMetaPayloadFromRecord(
   return payload;
 }
 
+export type MobileCaptureCompat = MobileCaptureState & {
+  mode?: string;
+  modeId?: string;
+  mode_id?: string;
+  mode_name?: string;
+  stageId?: string;
+  stage_id?: string;
+  difficulty?: string;
+  catalogVersion?: string;
+  catalog_version?: string;
+  defeatedBossRounds?: number[];
+  defeated_boss_rounds?: number[];
+};
+
+function resolveMobileCaptureModeId(cap: MobileCaptureCompat | null | undefined): string {
+  if (!cap) return '';
+  const rawMode = cleanText(cap.mode_id || cap.modeId || cap.mode, 40);
+  const rawDiff = cleanText(cap.mode_name || cap.difficulty, 40);
+  return inferModeId(rawMode, rawDiff);
+}
+
+function collectMobileDefeatedBossRounds(cap: MobileCaptureCompat, modeId: string): Set<number> {
+  const out = new Set<number>();
+  const rawList = Array.isArray(cap.defeatedBossRounds)
+    ? cap.defeatedBossRounds
+    : Array.isArray(cap.defeated_boss_rounds)
+      ? cap.defeated_boss_rounds
+      : [];
+  for (const n of rawList) {
+    if (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 20) out.add(n);
+  }
+  const round = Math.max(0, Math.min(20, Math.trunc(cap.round || 0)));
+  const bossDefeated = Boolean(cap.boss && cap.boss.maxHp > 0 && cap.boss.hp <= 0);
+  if (bossDefeated && round >= 9) {
+    if (modeId === 'mode_single_funny') out.add(9);
+    else if (round >= 15 && modeHasR15(modeId)) out.add(15);
+    else if (round >= 14) out.add(14);
+  }
+  return out;
+}
+
+export function isMobileCaptureTerminalForMeta(cap: MobileCaptureCompat | null | undefined): boolean {
+  if (!cap) return false;
+  const round = Math.max(0, Math.min(20, Math.trunc(cap.round || 0)));
+  if (round < META_BACKFILL_MIN_ROUND) return false;
+  if (cap.selfHp <= 0) return true;
+
+  const modeId = resolveMobileCaptureModeId(cap);
+  const bossDefeated = Boolean(cap.boss && cap.boss.maxHp > 0 && cap.boss.hp <= 0);
+  if (!modeId) return round >= 15 && bossDefeated;
+  if (EXCLUDED_MODES.has(modeId)) return false;
+
+  const defeated = collectMobileDefeatedBossRounds(cap, modeId);
+  if (modeId === 'mode_single_funny') return defeated.has(9);
+  if (modeHasR15(modeId)) return defeated.has(15);
+  return defeated.has(14);
+}
+
 export async function buildAnonymousMetaPayloadFromMobileCapture(
-  cap: MobileCaptureState,
+  cap: MobileCaptureCompat,
   startedAt: number,
   options?: { soloSalt?: string },
 ): Promise<AnonymousMetaSubmitPayload | null> {
-  const anyCap = cap as MobileCaptureState & { mode?: string; modeId?: string; stageId?: string; difficulty?: string; catalogVersion?: string };
-  const rawMode = cleanText(anyCap.modeId || anyCap.mode, 40);
-  const modeId = inferModeId(rawMode, anyCap.difficulty);
+  const anyCap = cap;
+  const modeId = resolveMobileCaptureModeId(cap);
   if (!modeId) return null;
   const playType: 'ally' | 'solo' = isSoloMode(modeId) ? 'solo' : 'ally';
   if (!isValidMetaModeForPlayType(modeId, playType)) return null;
 
   const maxRound = Math.max(0, Math.min(20, Math.trunc(cap.round || 0)));
-  if (maxRound < 3) return null;
+  if (maxRound < META_BACKFILL_MIN_ROUND) return null;
 
   const seats = Array.isArray(cap.seats) ? cap.seats : [];
   const selfSeatObj = seats.find(s => s.isSelf) ?? seats.find(s => s.seat === cap.selfSeat);
@@ -575,22 +722,25 @@ export async function buildAnonymousMetaPayloadFromMobileCapture(
   if (!primaryArchetype) return null;
 
   const endedAt = cap.updatedAt > 0 ? Math.trunc(cap.updatedAt) : Date.now();
-  const catalogVersion: 'seq0' | 'seq1' = anyCap.catalogVersion === 'seq0' || anyCap.catalogVersion === 'act3autochess-v3_1'
+  const rawCatalog = cleanText(anyCap.catalog_version || anyCap.catalogVersion, 32);
+  const catalogVersion: CompSequenceId = rawCatalog === 'seq0' || rawCatalog === 'act3autochess-v3_1' || rawCatalog === 'V3_1'
     ? 'seq0'
-    : 'seq1';
-  const bossDefeated = Boolean(cap.boss && cap.boss.maxHp > 0 && cap.boss.hp <= 0);
+    : CURRENT_SEQUENCE_ID;
+  const defeated = collectMobileDefeatedBossRounds(anyCap, modeId);
   const hasR15 = modeHasR15(modeId);
-  const clearedR15 = hasR15 && maxRound >= 15 && bossDefeated;
+  const clearedR15 = hasR15 && defeated.has(15);
   const clearedR14 = modeId === 'mode_single_funny'
-    ? (maxRound >= 9 && bossDefeated)
-    : (clearedR15 || maxRound >= 15 || (maxRound >= 14 && bossDefeated));
+    ? defeated.has(9)
+    : (clearedR15 || maxRound >= 15 || defeated.has(14));
 
-  const stageId = cleanText(anyCap.stageId, 48);
+  const stageId = cleanText(anyCap.stage_id || anyCap.stageId, 48);
   const boss = cleanText(cap.boss?.name || cap.boss?.enemyId, 64);
   const bansSig = [...(cap.bannedCovenants ?? [])].map(s => cleanText(s, 24)).filter(Boolean).sort().join(',');
 
+  // Align ally 30m bucket anchor with PC entry.seenAt (match start timestamp)
+  const allyAnchorTs = Number.isFinite(startedAt) && startedAt > 0 ? Math.trunc(startedAt) : endedAt;
   const matchSeed = playType === 'ally'
-    ? `ally|${catalogVersion}|${modeId}|${stageId}|${boss}|${bansSig}|${Math.floor(endedAt / 1_800_000)}`
+    ? `ally|${catalogVersion}|${modeId}|${stageId}|${boss}|${bansSig}|${Math.floor(allyAnchorTs / 1_800_000)}`
     : `solo|${options?.soloSalt ?? getOrCreateSoloDeviceSalt()}|m${cap.matchSerial}|${Math.trunc(startedAt)}|${catalogVersion}|${modeId}`;
 
   const matchDedupeHash = await sha256Hex32(matchSeed);
@@ -609,22 +759,463 @@ export async function buildAnonymousMetaPayloadFromMobileCapture(
   };
 }
 
+function readErrorHttpStatus(err: unknown): number {
+  if (err instanceof PlazaApiError) return err.status;
+  if (err && typeof err === 'object' && typeof (err as { status?: unknown }).status === 'number') {
+    return (err as { status: number }).status;
+  }
+  return 0;
+}
+
+export async function sendAnonymousMetaPayloadDetailed(
+  dedupeKey: string,
+  payload: AnonymousMetaSubmitPayload,
+  submitImpl: (p: AnonymousMetaSubmitPayload) => Promise<AnonymousMetaSubmitResponse> = submitAnonymousMetaTelemetry,
+): Promise<MetaSubmitOutcome> {
+  if (!isMetaTelemetryEnabled()) return 'skipped';
+  if (!dedupeKey || hasMetaMatchSubmitted(dedupeKey)) return 'skipped';
+  try {
+    const res = await submitImpl(payload);
+    if (!res || !res.ok) return 'network_error';
+    if (res.throttled || res.reason === 'daily_cap_reached') {
+      // Do NOT mark submitted so the match can be uploaded on a later day/session
+      return 'throttled';
+    }
+    if (res.duplicate) {
+      markMetaMatchSubmitted(dedupeKey);
+      return 'duplicate';
+    }
+    if (res.ignored) {
+      markMetaMatchSubmitted(dedupeKey);
+      return 'ignored';
+    }
+    markMetaMatchSubmitted(dedupeKey);
+    return 'submitted';
+  } catch (err) {
+    const status = readErrorHttpStatus(err);
+    if (status === 429) return 'rate_limited';
+    if (status === 400 || status === 413) {
+      // Permanent schema rejection: mark handled so a malformed local file will not loop forever
+      markMetaMatchSubmitted(dedupeKey);
+      return 'invalid';
+    }
+    // Silent drop on network/server failure: never block gameplay or spin retries
+    return 'network_error';
+  }
+}
+
 export async function sendAnonymousMetaPayloadOnce(
   dedupeKey: string,
   payload: AnonymousMetaSubmitPayload,
   submitImpl: (p: AnonymousMetaSubmitPayload) => Promise<AnonymousMetaSubmitResponse> = submitAnonymousMetaTelemetry,
 ): Promise<boolean> {
-  if (!isMetaTelemetryEnabled()) return false;
-  if (!dedupeKey || hasMetaMatchSubmitted(dedupeKey)) return false;
-  try {
-    const res = await submitImpl(payload);
-    if (res && res.ok) {
-      markMetaMatchSubmitted(dedupeKey);
-      return true;
+  const outcome = await sendAnonymousMetaPayloadDetailed(dedupeKey, payload, submitImpl);
+  return outcome === 'submitted' || outcome === 'duplicate' || outcome === 'ignored';
+}
+
+export function selectLocalRecordsForMetaBackfill(
+  history: readonly ReportRecord[],
+  options?: {
+    nowMs?: number;
+    windowMs?: number;
+    activeSequence?: CompSequenceId;
+    excludeKeys?: ReadonlySet<string>;
+    maxCount?: number;
+  },
+): ReportRecord[] {
+  if (!Array.isArray(history) || history.length === 0) return [];
+  const nowMs = options?.nowMs ?? Date.now();
+  const windowMs = options?.windowMs ?? META_BACKFILL_WINDOW_MS;
+  const activeSequence = options?.activeSequence ?? CURRENT_SEQUENCE_ID;
+  const excludeKeys = options?.excludeKeys;
+  const maxCount = options?.maxCount ?? META_BACKFILL_MAX_PER_SESSION;
+  if (maxCount <= 0) return [];
+
+  const minSeenAt = nowMs - windowMs;
+  const maxSeenAt = nowMs + META_BACKFILL_FUTURE_SKEW_MS;
+  const sorted = [...history].sort((a, b) => (b.seenAt || 0) - (a.seenAt || 0));
+  const seenIds = new Set<string>();
+  const selected: ReportRecord[] = [];
+
+  for (const entry of sorted) {
+    if (!entry || !entry.report || entry.key.startsWith('demo:')) continue;
+    const storageId = recordStorageId(entry);
+    if (!storageId || seenIds.has(storageId)) continue;
+    seenIds.add(storageId);
+
+    if (excludeKeys?.has(storageId) || hasMetaMatchSubmitted(storageId)) continue;
+    if (!Number.isFinite(entry.seenAt) || entry.seenAt <= 0) continue;
+    if (entry.seenAt < minSeenAt || entry.seenAt > maxSeenAt) continue;
+
+    try {
+      if (!isEligibleCareerReport(entry.report, entry.key)) continue;
+      if (resolveCareerSequence(entry.report, entry.seenAt) !== activeSequence) continue;
+      if (resolveReportMaxRound(entry.report) < META_BACKFILL_MIN_ROUND) continue;
+    } catch {
+      continue;
     }
-    return false;
-  } catch {
-    // Silent drop on network/server failure: never block gameplay or spin retries
-    return false;
+
+    selected.push(entry);
+    if (selected.length >= maxCount) break;
   }
+  return selected;
+}
+
+function defaultAbortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise(resolve => {
+    const onAbort = () => {
+      globalThis.clearTimeout(timer);
+      resolve();
+    };
+    const timer = globalThis.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export async function runLocalHistoryMetaBackfill(options: {
+  getHistory: () => readonly ReportRecord[];
+  getExcludeKeys?: () => ReadonlySet<string>;
+  onKeyStart?: (key: string) => void;
+  onKeyDone?: (key: string) => void;
+  submitImpl?: (p: AnonymousMetaSubmitPayload) => Promise<AnonymousMetaSubmitResponse>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  now?: () => number;
+  signal?: AbortSignal;
+  intervalMs?: number;
+  maxPerSession?: number;
+  maxPerDay?: number;
+  windowMs?: number;
+  activeSequence?: CompSequenceId;
+  maxConsecutiveNetworkErrors?: number;
+  attemptedKeys?: Set<string>;
+}): Promise<LocalMetaBackfillSummary> {
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? defaultAbortableSleep;
+  const intervalMs = options.intervalMs ?? META_BACKFILL_INTERVAL_MS;
+  const maxPerSession = options.maxPerSession ?? META_BACKFILL_MAX_PER_SESSION;
+  const maxPerDay = options.maxPerDay ?? META_BACKFILL_MAX_PER_DAY;
+  const maxConsecutiveNetworkErrors =
+    options.maxConsecutiveNetworkErrors ?? META_BACKFILL_MAX_CONSECUTIVE_NETWORK_ERRORS;
+  const attemptedKeys = options.attemptedKeys ?? new Set<string>();
+
+  const summary: LocalMetaBackfillSummary = {
+    attempted: 0,
+    submitted: 0,
+    duplicate: 0,
+    ignored: 0,
+    invalid: 0,
+    skipped: 0,
+    stoppedReason: 'completed',
+  };
+
+  let sessionSent = 0;
+  let consecutiveNetworkErrors = 0;
+  let hasSentNetworkRequest = false;
+
+  for (;;) {
+    if (options.signal?.aborted) {
+      summary.stoppedReason = 'aborted';
+      return summary;
+    }
+    if (!isMetaTelemetryEnabled()) {
+      summary.stoppedReason = 'disabled';
+      return summary;
+    }
+    if (sessionSent >= maxPerSession) {
+      summary.stoppedReason = 'session_cap';
+      return summary;
+    }
+    const nowMs = now();
+    if (getRemainingBackfillDailyQuota(nowMs, maxPerDay) <= 0) {
+      summary.stoppedReason = 'daily_cap';
+      return summary;
+    }
+
+    const excludeKeys = new Set<string>(attemptedKeys);
+    if (options.getExcludeKeys) {
+      for (const k of options.getExcludeKeys()) excludeKeys.add(k);
+    }
+
+    const candidates = selectLocalRecordsForMetaBackfill(options.getHistory(), {
+      nowMs,
+      windowMs: options.windowMs,
+      activeSequence: options.activeSequence,
+      excludeKeys,
+      maxCount: 1,
+    });
+    if (candidates.length === 0) {
+      summary.stoppedReason = 'completed';
+      return summary;
+    }
+
+    const entry = candidates[0];
+    const key = recordStorageId(entry);
+    attemptedKeys.add(key);
+
+    let payload: AnonymousMetaSubmitPayload | null = null;
+    try {
+      payload = await buildAnonymousMetaPayloadFromRecord(entry);
+    } catch {
+      payload = null;
+    }
+    if (!payload) {
+      summary.skipped += 1;
+      continue;
+    }
+
+    if (hasSentNetworkRequest && intervalMs > 0) {
+      await sleep(intervalMs, options.signal);
+    }
+    if (options.signal?.aborted) {
+      summary.stoppedReason = 'aborted';
+      return summary;
+    }
+    if (!isMetaTelemetryEnabled()) {
+      summary.stoppedReason = 'disabled';
+      return summary;
+    }
+
+    // Re-check right before network send in case live path submitted it during the sleep window
+    if (hasMetaMatchSubmitted(key) || options.getExcludeKeys?.().has(key)) {
+      summary.skipped += 1;
+      continue;
+    }
+
+    options.onKeyStart?.(key);
+    let outcome: MetaSubmitOutcome;
+    try {
+      outcome = await sendAnonymousMetaPayloadDetailed(key, payload, options.submitImpl);
+    } finally {
+      options.onKeyDone?.(key);
+    }
+
+    if (outcome === 'skipped') {
+      summary.skipped += 1;
+      continue;
+    }
+
+    hasSentNetworkRequest = true;
+    summary.attempted += 1;
+
+    if (outcome === 'rate_limited') {
+      summary.stoppedReason = 'rate_limited';
+      return summary;
+    }
+    if (outcome === 'throttled') {
+      summary.stoppedReason = 'throttled';
+      return summary;
+    }
+    if (outcome === 'network_error') {
+      consecutiveNetworkErrors += 1;
+      if (consecutiveNetworkErrors >= maxConsecutiveNetworkErrors) {
+        summary.stoppedReason = 'network_error';
+        return summary;
+      }
+      continue;
+    }
+
+    consecutiveNetworkErrors = 0;
+    sessionSent += 1;
+    consumeBackfillDailyQuota(now(), 1);
+
+    if (outcome === 'submitted') summary.submitted += 1;
+    else if (outcome === 'duplicate') summary.duplicate += 1;
+    else if (outcome === 'ignored') summary.ignored += 1;
+    else if (outcome === 'invalid') summary.invalid += 1;
+  }
+}
+
+export function readPendingMobileMetaQueue(
+  nowMs = Date.now(),
+  windowMs = META_BACKFILL_WINDOW_MS,
+  activeSequence: CompSequenceId = CURRENT_SEQUENCE_ID,
+): PendingMobileMetaItem[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(MOBILE_PENDING_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const minSavedAt = nowMs - windowMs;
+    const maxSavedAt = nowMs + META_BACKFILL_FUTURE_SKEW_MS;
+    const seen = new Set<string>();
+    const valid: PendingMobileMetaItem[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const key = typeof item.key === 'string' ? item.key : '';
+      const savedAt = typeof item.savedAt === 'number' ? item.savedAt : 0;
+      const payload = item.payload as AnonymousMetaSubmitPayload | undefined;
+      if (!key || seen.has(key) || hasMetaMatchSubmitted(key)) continue;
+      if (!Number.isFinite(savedAt) || savedAt < minSavedAt || savedAt > maxSavedAt) continue;
+      if (!payload || typeof payload !== 'object' || payload.catalogVersion !== activeSequence) continue;
+      seen.add(key);
+      valid.push({ key, savedAt, payload });
+    }
+    valid.sort((a, b) => b.savedAt - a.savedAt);
+    return valid.slice(0, MAX_MOBILE_PENDING_QUEUE);
+  } catch {
+    return [];
+  }
+}
+
+function writePendingMobileMetaQueue(items: PendingMobileMetaItem[]): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (items.length === 0) {
+      localStorage.removeItem(MOBILE_PENDING_QUEUE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(
+        MOBILE_PENDING_QUEUE_STORAGE_KEY,
+        JSON.stringify(items.slice(0, MAX_MOBILE_PENDING_QUEUE)),
+      );
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function enqueuePendingMobileMeta(
+  key: string,
+  payload: AnonymousMetaSubmitPayload,
+  nowMs = Date.now(),
+): void {
+  if (!key || hasMetaMatchSubmitted(key)) return;
+  if (payload.catalogVersion !== CURRENT_SEQUENCE_ID) return;
+  const existing = readPendingMobileMetaQueue(nowMs).filter(item => item.key !== key);
+  existing.unshift({ key, savedAt: Math.trunc(nowMs), payload });
+  writePendingMobileMetaQueue(existing);
+}
+
+export function removePendingMobileMeta(key: string, nowMs = Date.now()): void {
+  if (!key) return;
+  const existing = readPendingMobileMetaQueue(nowMs);
+  const next = existing.filter(item => item.key !== key);
+  if (next.length !== existing.length) writePendingMobileMetaQueue(next);
+}
+
+export async function flushPendingMobileMetaQueue(options?: {
+  submitImpl?: (p: AnonymousMetaSubmitPayload) => Promise<AnonymousMetaSubmitResponse>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  now?: () => number;
+  signal?: AbortSignal;
+  intervalMs?: number;
+  maxPerSession?: number;
+  maxPerDay?: number;
+  windowMs?: number;
+  activeSequence?: CompSequenceId;
+  maxConsecutiveNetworkErrors?: number;
+}): Promise<LocalMetaBackfillSummary> {
+  const now = options?.now ?? Date.now;
+  const sleep = options?.sleep ?? defaultAbortableSleep;
+  const intervalMs = options?.intervalMs ?? META_BACKFILL_INTERVAL_MS;
+  const maxPerSession = options?.maxPerSession ?? META_BACKFILL_MAX_PER_SESSION;
+  const maxPerDay = options?.maxPerDay ?? META_BACKFILL_MAX_PER_DAY;
+  const windowMs = options?.windowMs ?? META_BACKFILL_WINDOW_MS;
+  const activeSequence = options?.activeSequence ?? CURRENT_SEQUENCE_ID;
+  const maxConsecutiveNetworkErrors =
+    options?.maxConsecutiveNetworkErrors ?? META_BACKFILL_MAX_CONSECUTIVE_NETWORK_ERRORS;
+
+  const summary: LocalMetaBackfillSummary = {
+    attempted: 0,
+    submitted: 0,
+    duplicate: 0,
+    ignored: 0,
+    invalid: 0,
+    skipped: 0,
+    stoppedReason: 'completed',
+  };
+
+  if (options?.signal?.aborted) {
+    summary.stoppedReason = 'aborted';
+    return summary;
+  }
+  if (!isMetaTelemetryEnabled()) {
+    summary.stoppedReason = 'disabled';
+    return summary;
+  }
+
+  const queue = readPendingMobileMetaQueue(now(), windowMs, activeSequence);
+  // Persist pruned queue (clears expired >7d or already-submitted items)
+  writePendingMobileMetaQueue(queue);
+  if (queue.length === 0) return summary;
+
+  let sessionSent = 0;
+  let consecutiveNetworkErrors = 0;
+  let hasSentNetworkRequest = false;
+
+  for (const item of queue) {
+    if (options?.signal?.aborted) {
+      summary.stoppedReason = 'aborted';
+      return summary;
+    }
+    if (!isMetaTelemetryEnabled()) {
+      summary.stoppedReason = 'disabled';
+      return summary;
+    }
+    if (sessionSent >= maxPerSession) {
+      summary.stoppedReason = 'session_cap';
+      return summary;
+    }
+    if (getRemainingBackfillDailyQuota(now(), maxPerDay) <= 0) {
+      summary.stoppedReason = 'daily_cap';
+      return summary;
+    }
+
+    if (hasSentNetworkRequest && intervalMs > 0) {
+      await sleep(intervalMs, options?.signal);
+    }
+    if (options?.signal?.aborted) {
+      summary.stoppedReason = 'aborted';
+      return summary;
+    }
+    if (hasMetaMatchSubmitted(item.key)) {
+      removePendingMobileMeta(item.key, now());
+      summary.skipped += 1;
+      continue;
+    }
+
+    const outcome = await sendAnonymousMetaPayloadDetailed(item.key, item.payload, options?.submitImpl);
+    if (outcome === 'skipped') {
+      removePendingMobileMeta(item.key, now());
+      summary.skipped += 1;
+      continue;
+    }
+
+    hasSentNetworkRequest = true;
+    summary.attempted += 1;
+
+    if (outcome === 'rate_limited') {
+      summary.stoppedReason = 'rate_limited';
+      return summary;
+    }
+    if (outcome === 'throttled') {
+      summary.stoppedReason = 'throttled';
+      return summary;
+    }
+    if (outcome === 'network_error') {
+      consecutiveNetworkErrors += 1;
+      if (consecutiveNetworkErrors >= maxConsecutiveNetworkErrors) {
+        summary.stoppedReason = 'network_error';
+        return summary;
+      }
+      continue;
+    }
+
+    consecutiveNetworkErrors = 0;
+    sessionSent += 1;
+    consumeBackfillDailyQuota(now(), 1);
+    removePendingMobileMeta(item.key, now());
+
+    if (outcome === 'submitted') summary.submitted += 1;
+    else if (outcome === 'duplicate') summary.duplicate += 1;
+    else if (outcome === 'ignored') summary.ignored += 1;
+    else if (outcome === 'invalid') summary.invalid += 1;
+  }
+
+  summary.stoppedReason = 'completed';
+  return summary;
 }

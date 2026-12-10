@@ -1,5 +1,5 @@
 // 青逝痕 Tenkinoko 制作
-// Automatic background settled-match anonymous telemetry hook (default ON, zero popups).
+// Automatic background settled-match & local-history anonymous telemetry hook (default ON, zero popups).
 
 import { useEffect, useRef } from 'react';
 import type { MobileCaptureState } from '../mobile/MobileCapturePanel';
@@ -7,13 +7,29 @@ import { recordStorageId, type ReportRecord, type ReportRecords } from './battle
 import {
   buildAnonymousMetaPayloadFromMobileCapture,
   buildAnonymousMetaPayloadFromRecord,
+  enqueuePendingMobileMeta,
+  flushPendingMobileMetaQueue,
+  getRemainingBackfillDailyQuota,
   hasMetaMatchSubmitted,
   isMetaTelemetryEnabled,
+  isMobileCaptureTerminalForMeta,
   isReportTerminalForMeta,
+  META_BACKFILL_INITIAL_DELAY_JITTER_MS,
+  META_BACKFILL_INITIAL_DELAY_MIN_MS,
+  META_BACKFILL_MAX_PER_SESSION,
+  removePendingMobileMeta,
+  runLocalHistoryMetaBackfill,
+  selectLocalRecordsForMetaBackfill,
+  sendAnonymousMetaPayloadDetailed,
   sendAnonymousMetaPayloadOnce,
 } from './metaTelemetryReporter';
 
 const LIVE_TERMINAL_SETTLE_DELAY_MS = 2500;
+const SUBSEQUENT_BACKFILL_DELAY_MS = 1500;
+
+function computeStartupBackfillDelayMs(): number {
+  return META_BACKFILL_INITIAL_DELAY_MIN_MS + Math.floor(Math.random() * META_BACKFILL_INITIAL_DELAY_JITTER_MS);
+}
 
 export function useMetaTelemetryReporter({
   records,
@@ -27,6 +43,16 @@ export function useMetaTelemetryReporter({
   const terminalTimerRef = useRef<{ key: string; timer: number } | null>(null);
   const latestLiveRef = useRef<ReportRecord | undefined>(records.live);
   latestLiveRef.current = records.live;
+  const latestHistoryRef = useRef<ReportRecord[]>(records.history);
+  latestHistoryRef.current = records.history;
+
+  const backfillRunningRef = useRef(false);
+  const backfillStartedOnceRef = useRef(false);
+  const backfillStoppedSessionRef = useRef(false);
+  const backfillRemainingSessionRef = useRef(META_BACKFILL_MAX_PER_SESSION);
+  const backfillAttemptedKeysRef = useRef<Set<string>>(new Set());
+  const backfillStartTimerRef = useRef<number | null>(null);
+  const backfillAbortRef = useRef<AbortController | null>(null);
 
   const dispatchRecord = (entry: ReportRecord) => {
     if (disabled || !isMetaTelemetryEnabled()) return;
@@ -86,12 +112,99 @@ export function useMetaTelemetryReporter({
     }
   }, [disabled, records.history]);
 
+  // 3. Startup / directory-reload local history backfill (recent 7d, active sequence, paced & capped)
+  useEffect(() => {
+    if (disabled) {
+      if (backfillStartTimerRef.current !== null) {
+        window.clearTimeout(backfillStartTimerRef.current);
+        backfillStartTimerRef.current = null;
+      }
+      backfillAbortRef.current?.abort();
+      backfillAbortRef.current = null;
+      return;
+    }
+    if (!isMetaTelemetryEnabled()) return;
+    if (backfillStoppedSessionRef.current || backfillRunningRef.current || backfillStartTimerRef.current !== null) {
+      return;
+    }
+    if (backfillRemainingSessionRef.current <= 0 || records.history.length === 0) return;
+    if (getRemainingBackfillDailyQuota() <= 0) {
+      backfillStoppedSessionRef.current = true;
+      return;
+    }
+
+    const buildExcludeKeys = (): Set<string> => {
+      const s = new Set<string>();
+      for (const k of inFlightKeysRef.current) s.add(k);
+      for (const k of liveSeenThisSessionRef.current) s.add(k);
+      const live = latestLiveRef.current;
+      if (live && !live.key.startsWith('demo:')) {
+        const lk = recordStorageId(live);
+        if (lk) s.add(lk);
+      }
+      return s;
+    };
+
+    const probeExclude = buildExcludeKeys();
+    for (const k of backfillAttemptedKeysRef.current) probeExclude.add(k);
+    const hasPending = selectLocalRecordsForMetaBackfill(records.history, {
+      excludeKeys: probeExclude,
+      maxCount: 1,
+    }).length > 0;
+    if (!hasPending) return;
+
+    const delayMs = backfillStartedOnceRef.current
+      ? SUBSEQUENT_BACKFILL_DELAY_MS
+      : computeStartupBackfillDelayMs();
+
+    backfillStartTimerRef.current = window.setTimeout(() => {
+      backfillStartTimerRef.current = null;
+      if (backfillStoppedSessionRef.current || backfillRunningRef.current || !isMetaTelemetryEnabled()) {
+        return;
+      }
+      backfillStartedOnceRef.current = true;
+      backfillRunningRef.current = true;
+      const controller = new AbortController();
+      backfillAbortRef.current = controller;
+
+      void runLocalHistoryMetaBackfill({
+        getHistory: () => latestHistoryRef.current,
+        getExcludeKeys: buildExcludeKeys,
+        onKeyStart: key => { inFlightKeysRef.current.add(key); },
+        onKeyDone: key => { inFlightKeysRef.current.delete(key); },
+        maxPerSession: backfillRemainingSessionRef.current,
+        attemptedKeys: backfillAttemptedKeysRef.current,
+        signal: controller.signal,
+      })
+        .then(summary => {
+          const consumed = summary.submitted + summary.duplicate + summary.ignored + summary.invalid;
+          backfillRemainingSessionRef.current = Math.max(0, backfillRemainingSessionRef.current - consumed);
+          if (summary.stoppedReason !== 'completed' && summary.stoppedReason !== 'aborted') {
+            backfillStoppedSessionRef.current = true;
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          backfillRunningRef.current = false;
+          if (backfillAbortRef.current === controller) {
+            backfillAbortRef.current = null;
+          }
+        });
+    }, delayMs);
+  }, [disabled, records.history]);
+
   useEffect(() => {
     return () => {
       if (terminalTimerRef.current) {
         window.clearTimeout(terminalTimerRef.current.timer);
         terminalTimerRef.current = null;
       }
+      if (backfillStartTimerRef.current !== null) {
+        window.clearTimeout(backfillStartTimerRef.current);
+        backfillStartTimerRef.current = null;
+      }
+      backfillAbortRef.current?.abort();
+      backfillAbortRef.current = null;
     };
   }, []);
 }
@@ -103,6 +216,20 @@ export function useMobileMetaTelemetryReporter(
   const prevMatchRef = useRef<{ serial: number; startedAt: number; cap: MobileCaptureState } | null>(null);
   const inFlightKeysRef = useRef<Set<string>>(new Set());
 
+  // 1. On startup, flush any locally persisted anonymous pending matches from previous offline/throttled sessions
+  useEffect(() => {
+    if (disabled || !isMetaTelemetryEnabled()) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void flushPendingMobileMetaQueue({ signal: controller.signal }).catch(() => {});
+    }, computeStartupBackfillDelayMs());
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [disabled]);
+
+  // 2. Live mobile capture settlement reporting (with offline local pending queue fallback)
   useEffect(() => {
     if (disabled || !capture || !isMetaTelemetryEnabled()) return;
     const prev = prevMatchRef.current;
@@ -113,9 +240,14 @@ export function useMobileMetaTelemetryReporter(
       if (inFlightKeysRef.current.has(key) || hasMetaMatchSubmitted(key)) return;
       inFlightKeysRef.current.add(key);
       void buildAnonymousMetaPayloadFromMobileCapture(targetCap, startedAt)
-        .then(payload => {
+        .then(async payload => {
           if (!payload) return;
-          return sendAnonymousMetaPayloadOnce(key, payload);
+          const outcome = await sendAnonymousMetaPayloadDetailed(key, payload);
+          if (outcome === 'network_error' || outcome === 'rate_limited' || outcome === 'throttled') {
+            enqueuePendingMobileMeta(key, payload);
+          } else {
+            removePendingMobileMeta(key);
+          }
         })
         .catch(() => {})
         .finally(() => {
@@ -132,9 +264,7 @@ export function useMobileMetaTelemetryReporter(
       : (capture.updatedAt > 0 ? capture.updatedAt : Date.now());
     prevMatchRef.current = { serial, startedAt, cap: capture };
 
-    const bossDefeated = Boolean(capture.boss && capture.boss.maxHp > 0 && capture.boss.hp <= 0);
-    const selfDead = capture.selfHp <= 0 && capture.round >= 3;
-    if ((capture.round >= 15 && bossDefeated) || selfDead) {
+    if (isMobileCaptureTerminalForMeta(capture)) {
       trySubmit(capture, startedAt);
     }
   }, [capture, disabled]);
