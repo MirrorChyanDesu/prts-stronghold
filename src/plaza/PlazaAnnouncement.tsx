@@ -3,7 +3,7 @@ import { ChevronRight, Compass, Download, Megaphone, Sparkles, Wrench, X } from 
 import { DesktopDialog } from '../desktop/DesktopDialog';
 import closureChibiUrl from './assets/closure-chibi.webp';
 
-export const PLAZA_ANNOUNCEMENT_ID = 'v301-hotupdate-cutoff-v2';
+export const PLAZA_ANNOUNCEMENT_ID = 'v301-final-hotupdate-v325-v1';
 export const PLAZA_ANNOUNCEMENT_STORAGE_KEY = 'prts-plaza-notice-dismissed';
 
 export function readAnnouncementDismissed(): boolean {
@@ -51,7 +51,7 @@ export function PlazaAnnouncementBar({
             <span>版本通告</span>
           </span>
           <span className="wp-notice-text">
-            v3.0.1 正式发布｜当前 v3.0.0 补丁为最后一版热更新，后续热更仅向 v3.0.1 推送 · 含 HUD 缩高零遮挡穿透、26/26 盟约 OCR 与安卓 VPN/平板副屏重构
+            v3.0.1 末版热更新已推送｜这是 v3.0.1 最后一次热更新，下个全新 v3.2.5 版本即将推出，敬请期待！
           </span>
         </button>
 
@@ -106,7 +106,7 @@ export function PlazaAnnouncementDialog({
 
   return (
     <DesktopDialog
-      title="PRTS 工程部公告 // v3.0.1 底层重构发布与 v3.0.0 停止后续热更通知"
+      title="PRTS 工程部公告 // v3.0.1 末版热更新与 v3.2.5 新版本预告"
       onClose={onClose}
       dialogClassName="wp-flex-dialog wp-notice-dialog-shell"
       contentClassName="wp-notice-dialog-content"
@@ -117,10 +117,10 @@ export function PlazaAnnouncementDialog({
             <div className="wp-notice-hero-text">
               <div className="wp-notice-hero-eyebrow">
                 <Sparkles size={13} aria-hidden="true" />
-                <span>RHODES ISLAND · v3.0.1 正式发布与热更迁移通知</span>
+                <span>RHODES ISLAND · v3.0.1 末版热更与 v3.2.5 即将推出</span>
               </div>
-              <h3>v3.0.0 已达末版热更，后续热更新仅推送 v3.0.1</h3>
-              <p className="wp-notice-hero-sub">请尽快覆盖升级至 v3.0.1 · 原生抓包/副屏/透明穿透与 26/26 OCR 全面重构</p>
+              <h3>v3.0.1 迎来最后一次热更新，下个 v3.2.5 版本即将推出敬请期待</h3>
+              <p className="wp-notice-hero-sub">本次热更已面向 v3.0.1 全四端推送 · 全服环境周报 /meta 同步开启真实对局汇聚</p>
             </div>
             <img
               src={closureChibiUrl}
@@ -132,22 +132,22 @@ export function PlazaAnnouncementDialog({
 
           <div className="wp-notice-letter">
             <p>
-              <strong>【⚠️ 重要：v3.0.0 停止后续热更，未来热更仅推 v3.0.1】</strong> 当前已向 <code>v3.0.0</code> 下发的在线补丁（PC 完整版 <code>3.0.0-p9</code> / 安卓完整版 <code>3.0.0-p7</code> / PC Lite <code>3.0.0-p7</code> / 安卓 Lite <code>3.0.0-p6</code>）为 <strong><code>v3.0.0</code> 底壳的最后一版热更新</strong>。后续所有新功能、赛季适配与在线热更将<strong>仅面向 <code>v3.0.1</code> 及以上版本推送</strong>，请仍在使用 <code>v3.0.0</code> 的博士尽快覆盖升级。
+              <strong>【⚠️ 重要通告：本次为 v3.0.1 最后一次热更新，下个 v3.2.5 版本即将推出敬请期待】</strong> 当前已向 <code>v3.0.1</code> 推送的在线补丁（完整版 <code>3.0.1-p8</code> / 纯净版 <code>3.0.1-p7</code>）为 <strong><code>v3.0.1</code> 的最后一版在线热更新</strong>。下个全新大版本 <strong><code>v3.2.5</code></strong> 即将正式推出，敬请期待！
             </p>
             <p>
-              <strong>【相比 v3.0.0 的底层原生重构（仅安装 v3.0.1 生效）】</strong>
+              <strong>【本次 v3.0.1 末版热更新内容】</strong>
               <br />
-              1. <strong>Windows PC 端（v3.0.1 EXE）</strong>：重构桌面 HUD 物理自适应缩高与透明区零遮挡鼠标穿透（彻底根治底部吞点击）、贴底锚点恢复与顶栏「主窗」一键唤回；重构原生禁选 OCR 网格缺口像素补全 <code>26/26</code> 与双屏自动补扫；新增 <strong>PC ↔ 安卓 USB 数据线一键自动端口转发隧道</strong>，同步加固内置抓包核心与弱网连接池；
+              1. <strong>全四端匿名环境战报统计上报</strong>：Windows 与 Android 双端实局结算后默认静默回传脱敏体系、出装与策略样本（不含任何玩家昵称、账号或聊天记录，自动剔除入门协议与示例局），持续汇聚并点亮网页广场全新「06 环境周报」榜单；
               <br />
-              2. <strong>Android 端（v3.0.1 APK）</strong>：重构本地 VPN 抓包核心，根治高负载空转卡死与纯 <code>RST</code> 防断连大退，支持重连自识别（API 26–35）与外部加速器冲突精准拦截；新增 <strong>平板充当局域网无线副屏主机</strong>（免电脑直连手机副屏）；修复横屏悬浮窗首点不弹软键盘、迷你条失跟与窄字距 OCR 漏识。
+              2. <strong>2v2 首领伤害归因闭合与全端视觉收敛</strong>：实装带门槛约束的 2v2 首领比例归因拆分、席位色块分配伤害补齐与 <code>#11+</code> 四端导出闭合；全端战报走势/柱图/环图升级 1:1 动态视口与五级 MiSans 字阶清零微字，同步打磨低屏工坊预览弹窗、桌面悬浮窗、MuMu 贴边抽屉与移动端/无线副屏全向安全区。
             </p>
             <p>
-              <strong>【全端交互重构与网页广场升级（v3.0.1 原生内置）】</strong> 重构「01 战术跟打」双栏阶段预告、可视化转职合成卡与卡片减负（消灭双滚轮与 HUD 常态滚轮），DPS 扩至前 6 单卡且统一同席位双同名干员独立统计；全端新增四套终端主题、三档护眼大字（<code>Ctrl ± / 0</code>）、67 名自选外援与黑话/拼音精准检索，首屏体积大瘦身；网页端 <strong>05 共创留言板</strong>已正式开放，欢迎博士投稿共创！
+              <strong>【网页广场同步升级】</strong> 网页广场现已上线 <strong>06 环境周报（/meta）</strong> 与全新零闪烁四向网格激光扫屏开屏体验，支持按赛季序列、同盟/独立模拟与官方难度查阅全服体系胜率、干员热门出装与策略分队统计，欢迎博士前往查看与投稿共创！
             </p>
           </div>
 
           <div className="wp-notice-tip" role="note">
-            ✦ 覆盖升级不丢数据：Windows 端解压覆盖新包、Android 端直接覆盖安装同名 <code>v3.0.1</code> APK，原有本地收藏阵容、历史战报与偏好设置均自动保留。
+            ✦ 覆盖升级提示：待全新 <code>v3.2.5</code> 正式安装包发布后直接覆盖安装即可，原有本地收藏阵容、历史战报与偏好设置均将自动保留。
           </div>
         </div>
 
