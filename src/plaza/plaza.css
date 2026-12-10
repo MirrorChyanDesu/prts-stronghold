@@ -10090,7 +10090,7 @@ html[data-theme="closure"] .wp-op-ban-note {
     margin-left: 1px;
     font-style: normal;
     font-family: var(--font-mono);
-    font-size: 9.5px;
+    font-size: 10px;
     font-weight: 800;
     letter-spacing: 0.05em;
     line-height: 1.25;
@@ -10980,7 +10980,7 @@ html[data-motion="off"] .we-qs-card:active {
   flex: 1;
 }
 
-.wp-meta-wrap .d-seq-badge {
+.d-seq-badge {
   font-size: 10px;
 }
 
@@ -11111,7 +11111,7 @@ html[data-motion="off"] .we-qs-card:active {
 }
 
 .wm-filter-group.is-diff {
-  flex: 1;
+  flex: 1 1 360px;
 }
 
 .wm-filter-label {
@@ -11875,6 +11875,15 @@ html[data-theme="closure"] .wm-kpi-sub {
 
   .wm-header {
     padding: 13px 12px;
+  }
+
+  .wm-filter-row {
+    align-items: flex-start;
+  }
+
+  .wm-filter-group.is-diff {
+    flex: 1 0 100%;
+    min-width: 0;
   }
 
   .wm-kpi-grid {
