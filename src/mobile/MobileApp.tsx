@@ -919,6 +919,20 @@ export default function MobileApp() {
   const lanSync = useMobileLanSync(handleLanSync);
   const lanHost = useMobileLanHost();
   const captureSync = useMobileCaptureSync(handleCaptureSync);
+  const lastReportScopeSigRef = useRef<{ serial: number; settled: boolean }>({ serial: -1, settled: false });
+  useEffect(() => {
+    const cap = captureSync.capture;
+    if (!cap) return;
+    const serial = cap.matchSerial || 0;
+    const settled = cap.phase === 'settle' || cap.phase === 'end';
+    const prev = lastReportScopeSigRef.current;
+    const matchChanged = prev.serial >= 0 && serial > 0 && serial !== prev.serial;
+    const enteredSettle = settled && !prev.settled;
+    lastReportScopeSigRef.current = { serial, settled };
+    if (matchChanged || enteredSettle) {
+      setReportCum(true);
+    }
+  }, [captureSync.capture?.matchSerial, captureSync.capture?.phase]);
   const careerLedger = useCareerLedger();
   useMobileMetaTelemetryReporter(captureSync.capture);
   const captureCareerAnchorRef = useRef<{ serial: number; startedAt: number }>({ serial: -1, startedAt: 0 });

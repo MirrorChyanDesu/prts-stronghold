@@ -6,6 +6,7 @@ import { useDesktopTheme } from './desktopTheme';
 import {
   HUD_BOSS_BELOW_THRESHOLD_TEXT,
   resolveWinStreakTier,
+  stripStrategistOverlaySuffix,
   type HudCompanionOverlayPayload,
 } from './hudTelemetryViewModel';
 import {
@@ -460,7 +461,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                             <>
                               {row.strategist && (
                                 <span className="go-cbar-strat" title={row.strategist}>
-                                  {viewport.width <= 1440 ? row.strategist.split(/[·・]/)[0] : row.strategist}
+                                  {stripStrategistOverlaySuffix(row.strategist)}
                                 </span>
                               )}
                               {deployedCount > 0 ? (
@@ -554,7 +555,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                             </span>
                           </span>
                         ) : (
-                          <span className="go-cbar-strat">{row.strategist || (row.isSelf ? '我方' : '防线')}</span>
+                          <span className="go-cbar-strat">{stripStrategistOverlaySuffix(row.strategist) || (row.isSelf ? '我方' : '防线')}</span>
                         )}
                       </span>
                       {row.ko ? (
@@ -662,7 +663,7 @@ export const GameOverlayApp: React.FC<GameOverlayAppProps> = ({
                             </span>
                           </span>
                         ) : (
-                          <span className="go-cbar-strat">{row.strategist || (row.isSelf ? '我方' : '攻坚')}</span>
+                          <span className="go-cbar-strat">{stripStrategistOverlaySuffix(row.strategist) || (row.isSelf ? '我方' : '攻坚')}</span>
                         )}
                       </span>
                       <span

@@ -29,6 +29,7 @@ import {
   readHudPrepRemindersEnabled,
   readHudV2GuideFontPx,
   resolveWinStreakTier,
+  stripStrategistOverlaySuffix,
   buildHudLeakData,
   buildHudMiniSummary,
   buildHudWavePlan,
@@ -3224,4 +3225,81 @@ test('tokenizeHudTacticalText highlights redline prohibitions, quoted terms, rou
   assert.ok(segsC.some((s) => s.tone === 'action' && s.text === '精锐化'));
 
   assert.deepEqual(tokenizeHudTacticalText(''), []);
+});
+
+test('stripStrategistOverlaySuffix removes skill suffix while preserving clean base names in left companion overlay', async () => {
+  const { GameOverlayApp } = await import('./GameOverlayApp');
+  assert.equal(stripStrategistOverlaySuffix('苏苏洛·强制休整'), '苏苏洛');
+  assert.equal(stripStrategistOverlaySuffix('复奏·二重奏'), '复奏');
+  assert.equal(stripStrategistOverlaySuffix('贾维·团伙行动'), '贾维');
+  assert.equal(stripStrategistOverlaySuffix('伊奥莱塔·罗素·统御号令'), '伊奥莱塔·罗素');
+  assert.equal(stripStrategistOverlaySuffix('“变形者集群”·变形同构'), '变形者集群');
+  assert.equal(stripStrategistOverlaySuffix('Mechanist·精巧设计'), 'Mech');
+  assert.equal(stripStrategistOverlaySuffix('盟约·辅助干员'), 'Pith');
+  assert.equal(stripStrategistOverlaySuffix('Pith·优等生'), 'Pith');
+  assert.equal(stripStrategistOverlaySuffix(''), '');
+
+  const html = renderToStaticMarkup(createElement(GameOverlayApp, {
+    initialCompanions: {
+      visible: true,
+      mode: 'bonds',
+      view: 'bonds',
+      style: 'minimal',
+      themeId: 'closure',
+      sortMode: 'seat',
+      round: 8,
+      rows: [
+        {
+          seat: 1,
+          label: '1席',
+          isSelf: false,
+          color: '#22d3ee',
+          ko: false,
+          hp: 24,
+          shopLevel: 4,
+          strategist: '苏苏洛·强制休整',
+          deployedCount: 6,
+          benchCount: 2,
+          goldenCount: 2,
+          bonds: [],
+          intentBonds: [],
+          leaked: 0,
+          assisted: 0,
+          covered: 0,
+          escaped: 0,
+          damage: 0,
+          dps: null,
+          damageText: '0',
+          sharePct: 0,
+        },
+        {
+          seat: 2,
+          label: '2席',
+          isSelf: true,
+          color: '#ffe600',
+          ko: false,
+          hp: 21,
+          shopLevel: 4,
+          strategist: '伊奥莱塔·罗素·统御号令',
+          deployedCount: 7,
+          benchCount: 1,
+          goldenCount: 3,
+          bonds: [],
+          intentBonds: [],
+          leaked: 0,
+          assisted: 0,
+          covered: 0,
+          escaped: 0,
+          damage: 0,
+          dps: null,
+          damageText: '0',
+          sharePct: 0,
+        },
+      ],
+    },
+    initialShopUiVisible: false,
+  }));
+  assert.match(html, />苏苏洛</);
+  assert.match(html, />伊奥莱塔·罗素</);
+  assert.doesNotMatch(html, />[^<]*(?:强制休整|统御号令)[^<]*</);
 });

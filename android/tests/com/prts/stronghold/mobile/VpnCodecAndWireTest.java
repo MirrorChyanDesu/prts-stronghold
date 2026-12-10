@@ -812,6 +812,7 @@ public final class VpnCodecAndWireTest {
         testTeamHandoff();
         testPrepReminder();
         testStackOwnership();
+        testHiddenBossAndFullNickname();
         System.out.println("VpnCodecAndWire: " + checks + " checks passed");
     }
 
@@ -1480,6 +1481,59 @@ public final class VpnCodecAndWireTest {
             if (name.equals(bs.name)) return bs.active && bs.count == expectedCount;
         }
         return false;
+    }
+
+    private static void testHiddenBossAndFullNickname() throws Exception {
+        StrongholdEnemyCatalog.registerForTest("enemy_1521_dslily", "盐风主教昆图斯");
+        StrongholdEnemyCatalog.registerForTest("enemy_9037_aceel_2", "假想敌：鳝");
+        BattleCaptureState.resetMatch();
+        StrongholdWireDecoder decoder = new StrongholdWireDecoder();
+
+        ByteArrayOutputStream b300 = new ByteArrayOutputStream();
+        DataOutputStream d300 = new DataOutputStream(b300);
+        writeStr(d300, "mode_multi_abyss");
+        writeStr(d300, "act3autochess_m05");
+        writeStr(d300, "boss_4");
+        writeStr(d300, "boss_16");
+        d300.writeInt(778899);
+        d300.writeByte(2);
+        d300.writeShort(0);
+        d300.writeShort(2);
+        writeStr(d300, "acc1"); d300.writeByte(1); d300.writeShort(0);
+        writeStr(d300, ""); writeStr(d300, "商心难叙离别慈");
+        for (int k = 0; k < 5; k++) writeStr(d300, "");
+        d300.write(new byte[5]); writeStr(d300, ""); d300.writeByte(0); writeStr(d300, ""); d300.writeShort(0);
+        writeStr(d300, "acc2"); d300.writeByte(2); d300.writeShort(0);
+        writeStr(d300, ""); writeStr(d300, "乌尔比福的安水");
+        for (int k = 0; k < 5; k++) writeStr(d300, "");
+        d300.write(new byte[5]); writeStr(d300, ""); d300.writeByte(0); writeStr(d300, ""); d300.writeShort(0);
+        d300.write(buildMinimalSceneBody(3, 1, 21, null, 0, 0, null, 0, null));
+        d300.writeShort(0);
+        byte[] f300 = wrapFrame(300, b300.toByteArray());
+        for (StrongholdWireDecoder.Event ev : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f300, 0, f300.length)) {
+            BattleCaptureState.accept(ev, 1000L);
+        }
+
+        // R14 main boss should resolve boss_4 -> 盐风主教昆图斯 and preserve full 7-char nicknames
+        byte[] f302r14 = wrapFrame(302, buildMinimalSceneBody(6, 14, 21, null, 0, 0, null, 26285550, new int[] { 100000, 200000 }));
+        for (StrongholdWireDecoder.Event ev : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f302r14, 0, f302r14.length)) {
+            BattleCaptureState.accept(ev, 2000L);
+        }
+        BattleCaptureState.BossSnapshot r14Boss = BattleCaptureState.buildBossSnapshot();
+        check("enemy_1521_dslily".equals(r14Boss.bossEnemyId), "R14 boss enemyId should be boss_4");
+        check("盐风主教昆图斯".equals(r14Boss.bossName), "R14 boss name should be 盐风主教昆图斯");
+        BattleCaptureState.LeakSnapshot leak = BattleCaptureState.buildLeakSnapshot(0);
+        check("商心难叙离别慈".equals(leak.seats.get(0).name), "Full 7-char nickname preserved for seat 1");
+        check("乌尔比福的安水".equals(leak.seats.get(1).name), "Full 7-char nickname preserved for seat 2");
+
+        // R15 hidden boss must switch to hidden_boss_id (boss_16 -> enemy_9037_aceel_2 / 假想敌：鳝)
+        byte[] f302r15 = wrapFrame(302, buildMinimalSceneBody(6, 15, 21, null, 0, 0, null, 32869468, new int[] { 300000, 500000 }));
+        for (StrongholdWireDecoder.Event ev : decoder.feed(StrongholdWireDecoder.DIR_DOWN, f302r15, 0, f302r15.length)) {
+            BattleCaptureState.accept(ev, 3000L);
+        }
+        BattleCaptureState.BossSnapshot r15Boss = BattleCaptureState.buildBossSnapshot();
+        check("enemy_9037_aceel_2".equals(r15Boss.bossEnemyId), "R15 hidden boss enemyId should switch to boss_16");
+        check("假想敌：鳝".equals(r15Boss.bossName), "R15 hidden boss name should switch to 假想敌：鳝");
     }
 
     private static int countActive(List<BattleCaptureState.BondStatus> list) {

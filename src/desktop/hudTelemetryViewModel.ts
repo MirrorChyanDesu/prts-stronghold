@@ -948,6 +948,20 @@ export interface HudCompanionBondChip {
 
 export const HUD_BOSS_BELOW_THRESHOLD_TEXT = '伤害未能达到触发要求';
 
+/** 左框伴生条策略家名称去后缀，仅保留纯净策略家名（保留如「伊奥莱塔·罗素」等含中点人名）。 */
+export function stripStrategistOverlaySuffix(raw?: string | null): string {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) return '';
+  if (trimmed === '盟约·辅助干员') return 'Pith';
+  const unquoted = trimmed.replace(/^[“”"'「」『』]+/, '');
+  if (/^伊奥莱塔[·・]罗素/.test(unquoted)) return '伊奥莱塔·罗素';
+  const head = unquoted.split(/[·・]/)[0]?.replace(/[“”"'「」『』]+$/g, '').trim() ?? '';
+  const base = head || trimmed.replace(/[“”"'「」『』]+/g, '').trim();
+  if (/^mechanist$/i.test(base)) return 'Mech';
+  if (/^stormeye$/i.test(base)) return 'Storm';
+  return base;
+}
+
 /**
  * 统一口径：首领战中存活且尚未上报任何伤害的队友（如未达到服务端播报门槛或未进官方 Top-3），
  * 不得误导性地显示 "0 · 0%"，应统一提示「伤害未能达到触发要求」。
@@ -1340,14 +1354,7 @@ export function buildHudCompanionOverlayData({
   }
 
   const palette = getThemeChartPalette(themeId);
-  const compactStrategist = (raw?: string | null): string => {
-    const s = raw?.trim() ?? '';
-    if (!s) return '';
-    if (/^mechanist$/i.test(s)) return 'Mech';
-    if (/^stormeye$/i.test(s)) return 'Storm';
-    if (s === '盟约·辅助干员') return 'Pith';
-    return s.length > 5 ? s.slice(0, 5) : s;
-  };
+  const compactStrategist = (raw?: string | null): string => stripStrategistOverlaySuffix(raw);
   const rawRows: HudCompanionSeatRow[] = REPORT_SEATS.map(seat => {
     const card = leakData.cards.find(c => c.seat === seat);
     const roundCard = currentRoundLeakData.cards.find(c => c.seat === seat);

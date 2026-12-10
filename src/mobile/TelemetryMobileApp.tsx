@@ -165,6 +165,19 @@ export default function TelemetryMobileApp() {
   );
   const [cumulative, setCumulative] = useState(() => savedLiteUi?.cumulative ?? true);
   const [selectedRound, setSelectedRound] = useState(() => savedLiteUi?.selectedRound ?? 1);
+  const lastLiteScopeSigRef = useRef<{ serial: number; settled: boolean }>({ serial: -1, settled: false });
+  useEffect(() => {
+    if (!capture) return;
+    const serial = capture.matchSerial || 0;
+    const settled = capture.phase === 'settle' || capture.phase === 'end';
+    const prev = lastLiteScopeSigRef.current;
+    const matchChanged = prev.serial >= 0 && serial > 0 && serial !== prev.serial;
+    const enteredSettle = settled && !prev.settled;
+    lastLiteScopeSigRef.current = { serial, settled };
+    if (matchChanged || enteredSettle) {
+      setCumulative(true);
+    }
+  }, [capture?.matchSerial, capture?.phase]);
   const [themeId, setThemeId] = useState<DesktopThemeId>(readDesktopTheme);
   useEffect(() => subscribeDesktopTheme(setThemeId), []);
   const handleSelectTheme = (next: DesktopThemeId) => setThemeId(applyDesktopTheme(next));

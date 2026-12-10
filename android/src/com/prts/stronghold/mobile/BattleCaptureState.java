@@ -444,6 +444,8 @@ final class BattleCaptureState {
     private static int stageSeed = 0;
     private static String stageId = "";
     private static String bossIdRaw = "";
+    private static String hiddenBossIdRaw = "";
+    private static final Map<Boolean, String> bossPlanIdByHidden = new HashMap<>();
     private static int bossHp = -1;
     private static int bossMaxHp = 0;
     private static boolean bossDefeated;
@@ -799,6 +801,8 @@ final class BattleCaptureState {
         stageSeed = 0;
         stageId = "";
         bossIdRaw = "";
+        hiddenBossIdRaw = "";
+        bossPlanIdByHidden.clear();
         bossHp = -1;
         bossMaxHp = 0;
         bossStartMs = 0;
@@ -878,6 +882,8 @@ final class BattleCaptureState {
             if (ev.selfUid >= 1 && ev.selfUid <= 4 && selfSeat == 0) selfSeat = ev.selfUid;
             if (ev.stageId != null && !ev.stageId.isEmpty()) stageId = ev.stageId;
             if (ev.bossId != null && !ev.bossId.isEmpty()) bossIdRaw = ev.bossId;
+            if (ev.hiddenBossId != null && !ev.hiddenBossId.isEmpty()) hiddenBossIdRaw = ev.hiddenBossId;
+            if (!ev.bossPlanIds.isEmpty()) bossPlanIdByHidden.putAll(ev.bossPlanIds);
             for (Map.Entry<Integer, String> p : ev.players.entrySet()) {
                 if (p.getKey() >= 1 && p.getKey() <= 4 && p.getValue() != null && !p.getValue().trim().isEmpty()) {
                     playerNames.put(p.getKey(), p.getValue().trim());
@@ -975,7 +981,7 @@ final class BattleCaptureState {
                 if (bossHp > 0 && bossStartMs == 0) bossStartMs = now;
                 bossLastMs = now;
                 int br = ev.round > 0 ? ev.round : Math.max(14, currentRound);
-                String bEid = EnemyPortraitAtlas.resolveBossEnemyId(bossIdRaw);
+                String bEid = EnemyPortraitAtlas.resolveBossEnemyId(resolveActiveBossIdRaw(br >= 15));
                 appendLog("boss:" + br, now, br, "boss", 0, 0, bEid, 1, "首领战开始");
             }
             if (ev.anyBossDefeated && ((bossRoundNumber > 0 && (bossRoundNumber < 14
@@ -2149,9 +2155,20 @@ final class BattleCaptureState {
     private static String seatLabel(int seat) {
         String n = playerNames.get(seat);
         if (n != null && !n.isEmpty()) {
-            return n.length() > 6 ? n.substring(0, 6) : n;
+            return n;
         }
         return seat + "P";
+    }
+
+    private static boolean isHiddenBossActive() {
+        return bossRoundNumber >= 15 || (bossRoundNumber == 0 && currentRound >= 15);
+    }
+
+    private static String resolveActiveBossIdRaw(boolean hidden) {
+        String planId = bossPlanIdByHidden.get(hidden);
+        if (planId != null && !planId.isEmpty()) return planId;
+        if (hidden && hiddenBossIdRaw != null && !hiddenBossIdRaw.isEmpty()) return hiddenBossIdRaw;
+        return bossIdRaw != null ? bossIdRaw : "";
     }
 
     private static int seatHp(int seat) {
@@ -2216,7 +2233,7 @@ final class BattleCaptureState {
     }
 
     static synchronized BossSnapshot buildBossSnapshot() {
-        String resolvedId = EnemyPortraitAtlas.resolveBossEnemyId(bossIdRaw);
+        String resolvedId = EnemyPortraitAtlas.resolveBossEnemyId(resolveActiveBossIdRaw(isHiddenBossActive()));
         String bName = !resolvedId.isEmpty() ? StrongholdEnemyCatalog.enemyName(resolvedId) : "终局首领";
         int teamDmg = 0;
         List<int[]> rawSeats = new ArrayList<>();
@@ -2345,7 +2362,10 @@ final class BattleCaptureState {
                 JSONArray sizes = new JSONArray();
                 for (Map.Entry<Integer, List<Integer>> e : groups.entrySet())
                     sizes.put(new JSONObject().put("group", e.getKey()).put("players", e.getValue().size()).put("seats", new JSONArray(e.getValue())));
-                row.put("boss_plan", new JSONObject().put("hidden", hidden).put("group_sizes", sizes));
+                String planId = resolveActiveBossIdRaw(hidden);
+                JSONObject planObj = new JSONObject().put("hidden", hidden).put("group_sizes", sizes);
+                if (!planId.isEmpty()) planObj.put("id", planId);
+                row.put("boss_plan", planObj);
             }
             Integer live = bossDefeated ? Integer.valueOf(0) : bossFrames.liveHp;
             return row.put("boss_hp", bossMaxHp > 0 ? bossMaxHp : JSONObject.NULL)

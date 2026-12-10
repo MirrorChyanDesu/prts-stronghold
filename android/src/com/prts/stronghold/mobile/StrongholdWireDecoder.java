@@ -254,6 +254,8 @@ final class StrongholdWireDecoder {
         String modeId = "";
         String stageId = "";
         String bossId = "";
+        String hiddenBossId = "";
+        final Map<Boolean, String> bossPlanIds = new HashMap<>();
         int stageSeed;
         int milestoneCode;
         List<String> milestoneArgs = Collections.emptyList();
@@ -646,7 +648,7 @@ final class StrongholdWireDecoder {
         partial.modeId = r.str();
         partial.stageId = r.str();
         partial.bossId = r.str();
-        r.skipStr(); // hidden_boss_id
+        partial.hiddenBossId = r.str();
         partial.stageSeed = r.i32();
         partial.selfUid = r.u8();
         int banCnt = r.count();
@@ -727,6 +729,7 @@ final class StrongholdWireDecoder {
             scene.modeId = partial.modeId;
             scene.stageId = partial.stageId;
             scene.bossId = partial.bossId;
+            scene.hiddenBossId = partial.hiddenBossId;
             scene.stageSeed = partial.stageSeed;
             scene.selfUid = partial.selfUid;
             scene.bannedBonds.addAll(partial.bannedBonds);
@@ -1094,7 +1097,10 @@ final class StrongholdWireDecoder {
 
     private static void parseBossRound(Reader r, Event ev) throws WireException {
         boolean hidden = r.bool();
-        r.skipStr();
+        String planBossId = r.str();
+        if (planBossId != null && !planBossId.isEmpty()) {
+            ev.bossPlanIds.put(hidden, planBossId);
+        }
         r.skip(2);
         Map<Integer, List<Integer>> groups = new java.util.TreeMap<>();
         int count = r.count();
