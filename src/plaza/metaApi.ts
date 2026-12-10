@@ -8,7 +8,7 @@ import { FALLBACK_API_BASE, isLegacyAndroidLocalShell, PRIMARY_API_BASE } from '
 
 export type MetaSeasonId = CompSequenceId;
 export type MetaPlayType = 'ally' | 'solo';
-export type MetaWindow = '7d' | '14d' | '30d';
+export type MetaWindow = '30d' | 'all';
 export type MetaLeaderboardTab = 'archetypes' | 'operators' | 'strategies';
 
 export interface MetaOverview {
@@ -73,7 +73,7 @@ export interface MetaSummaryResponse {
   hasR15: boolean;
   maxRounds: number;
   window: MetaWindow;
-  windowDays: number;
+  windowDays: number | null;
   lowSampleThreshold: number;
   generatedAt: string;
   overview: MetaOverview;
@@ -111,10 +111,9 @@ export const META_PLAY_TYPE_OPTIONS: readonly { id: MetaPlayType; label: string 
   { id: 'solo', label: '独立模拟' },
 ];
 
-export const META_WINDOW_OPTIONS: readonly { id: MetaWindow; label: string }[] = [
-  { id: '7d', label: '近 7 天' },
-  { id: '14d', label: '近 14 天' },
-  { id: '30d', label: '近 30 天' },
+export const META_WINDOW_OPTIONS: readonly { id: MetaWindow; label: string; title: string }[] = [
+  { id: '30d', label: '近 30 天', title: '仅汇总最近 30 天内的全服统计样本' },
+  { id: 'all', label: '全部时间', title: '汇总当前所选序列的全部历史统计样本' },
 ];
 
 export const META_DIFFICULTY_OPTIONS: Record<MetaPlayType, readonly MetaDifficultyOption[]> = {
@@ -381,7 +380,7 @@ export function buildMetaSummaryPath(params: {
   slot?: string;
 }): string {
   const season = params.season ?? CURRENT_SEQUENCE_ID;
-  const window = params.window ?? '7d';
+  const window = params.window ?? '30d';
   const query = new URLSearchParams({
     season,
     playType: params.playType,

@@ -2728,3 +2728,31 @@ test('meta canonicalizes aceffect_band_* and upgraded skill variants on submit a
     assert.match(canonicalizeStrategyId(effectId), /^band_[a-z0-9_]+$/, `unmapped ${effectId}`);
   }
 });
+
+test('meta summary defaults to 30d and supports all-time aggregation across old dates', async () => {
+  const { db, submit, summary } = metaFixture({ MAX_MINUTE_META_PER_IP: '60' });
+  assert.equal((await submit({ primaryArchetype: '炎', strategyBandId: 'aceffect_band_76' })).status, 200);
+
+  // Seed an older rollup record well outside the 30-day window
+  const oldStamp = '2025-01-15T12:00:00.000Z';
+  for (const [dimType, dimKey] of [['overview', 'total'], ['archetype', '炎'], ['strategy', 'band_bonus']]) {
+    db.prepare(
+      `INSERT INTO meta_daily_rollup
+        (day_utc, catalog_version, play_type, difficulty_bucket, dim_type, dim_key,
+         sample_count, clear_count, r14_clear_count, r15_clear_count, boss_damage_sum, max_round_sum, updated_at)
+       VALUES ('2025-01-15', 'seq1', 'ally', 'mode_multi_abyss', ?, ?, 2, 1, 1, 0, 0.5, 26, ?)`,
+    ).run(dimType, dimKey, oldStamp);
+  }
+
+  const defaultBody = await (await summary()).json();
+  assert.equal(defaultBody.window, '30d');
+  assert.equal(defaultBody.windowDays, 30);
+  assert.equal(defaultBody.overview.totalMatches, 1);
+
+  const allBody = await (await summary('window=all')).json();
+  assert.equal(allBody.window, 'all');
+  assert.equal(allBody.windowDays, null);
+  assert.equal(allBody.overview.totalMatches, 3);
+  assert.equal(allBody.strategies[0].strategyBandId, 'band_bonus');
+  assert.equal(allBody.strategies[0].sampleCount, 3);
+});

@@ -113,7 +113,7 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
 }) => {
   const [playType, setPlayType] = useState<MetaPlayType>('ally');
   const [difficulty, setDifficulty] = useState<string>(() => getDefaultDifficulty('ally'));
-  const [windowRange, setWindowRange] = useState<MetaWindow>('7d');
+  const [windowRange, setWindowRange] = useState<MetaWindow>('30d');
   const [activeTab, setActiveTab] = useState<MetaLeaderboardTab>('archetypes');
   const [manualRefresh, setManualRefresh] = useState<{ nonce: number; key: string }>({ nonce: 0, key: '' });
 
@@ -181,7 +181,7 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
       hasR15: selectedDiffMeta.hasR15,
       maxRounds: selectedDiffMeta.maxRounds,
       window: windowRange,
-      windowDays: windowRange === '30d' ? 30 : windowRange === '14d' ? 14 : 7,
+      windowDays: windowRange === 'all' ? null : 30,
       lowSampleThreshold: 30,
       generatedAt: '',
       overview: {
@@ -292,6 +292,7 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
                   key={opt.id}
                   type="button"
                   aria-pressed={windowRange === opt.id}
+                  title={opt.title}
                   onClick={() => setWindowRange(opt.id)}
                 >
                   {opt.label}
@@ -478,6 +479,15 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
                   onClick={() => setDifficulty('all')}
                 >
                   <span>切换全部难度</span>
+                </button>
+              )}
+              {windowRange !== 'all' && (
+                <button
+                  type="button"
+                  className="d-button d-small"
+                  onClick={() => setWindowRange('all')}
+                >
+                  <span>查看全部时间</span>
                 </button>
               )}
               <button

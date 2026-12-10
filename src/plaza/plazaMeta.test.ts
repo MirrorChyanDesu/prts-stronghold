@@ -17,6 +17,7 @@ import {
   isLowSample,
   isOfficialDifficulty,
   META_DIFFICULTY_OPTIONS,
+  META_WINDOW_OPTIONS,
   MetaApiError,
   parsePlazaFilterQuery,
   resolveStrategyMeta,
@@ -56,6 +57,10 @@ test('official difficulty options cover ally and solo rules and exclude non-stan
   assert.equal(singleFunny.hasR14, false);
   assert.equal(singleFunny.hasR15, false);
 
+  assert.deepEqual(
+    META_WINDOW_OPTIONS.map(o => [o.id, o.label]),
+    [['30d', '近 30 天'], ['all', '全部时间']],
+  );
   assert.equal(isExcludedNonStandardMode('mode_training_2'), true);
   assert.equal(isExcludedNonStandardMode('mode_solo_stage'), true);
   assert.equal(isOfficialDifficulty('ally', 'mode_training_2'), false);
@@ -83,8 +88,8 @@ test('getMetaKpiDisplay adapts R14/R15/9-round and ally/solo KPI cards accuratel
     hasR14: true,
     hasR15: true,
     maxRounds: 15,
-    window: '7d',
-    windowDays: 7,
+    window: '30d',
+    windowDays: 30,
     lowSampleThreshold: 30,
     generatedAt: '2026-12-10T07:00:00Z',
     overview: baseOverview,
@@ -108,8 +113,8 @@ test('getMetaKpiDisplay adapts R14/R15/9-round and ally/solo KPI cards accuratel
     hasR14: true,
     hasR15: false,
     maxRounds: 14,
-    window: '7d',
-    windowDays: 7,
+    window: '30d',
+    windowDays: 30,
     lowSampleThreshold: 30,
     generatedAt: '2026-12-10T07:00:00Z',
     overview: { ...baseOverview, r15ClearRate: null },
@@ -130,8 +135,8 @@ test('getMetaKpiDisplay adapts R14/R15/9-round and ally/solo KPI cards accuratel
     hasR14: false,
     hasR15: false,
     maxRounds: 9,
-    window: '14d',
-    windowDays: 14,
+    window: 'all',
+    windowDays: null,
     lowSampleThreshold: 30,
     generatedAt: '2026-12-10T07:00:00Z',
     overview: {
@@ -199,9 +204,17 @@ test('jump-to-plaza target builders and URL query parser round-trip cleanly', ()
       season: 'seq1',
       playType: 'ally',
       difficulty: 'mode_multi_abyss',
-      window: '7d',
     }),
-    '/api/v1/meta/summary?season=seq1&playType=ally&difficulty=mode_multi_abyss&window=7d',
+    '/api/v1/meta/summary?season=seq1&playType=ally&difficulty=mode_multi_abyss&window=30d',
+  );
+  assert.equal(
+    buildMetaSummaryPath({
+      season: 'seq1',
+      playType: 'ally',
+      difficulty: 'mode_multi_abyss',
+      window: 'all',
+    }),
+    '/api/v1/meta/summary?season=seq1&playType=ally&difficulty=mode_multi_abyss&window=all',
   );
   assert.equal(
     getMetaCacheSlot(Date.UTC(2026, 11, 10, 12, 55, 42)),
@@ -216,10 +229,10 @@ test('jump-to-plaza target builders and URL query parser round-trip cleanly', ()
       season: 'seq1',
       playType: 'ally',
       difficulty: 'mode_multi_abyss',
-      window: '7d',
+      window: '30d',
       slot: '202612101230',
     }),
-    '/api/v1/meta/summary?season=seq1&playType=ally&difficulty=mode_multi_abyss&window=7d&slot=202612101230',
+    '/api/v1/meta/summary?season=seq1&playType=ally&difficulty=mode_multi_abyss&window=30d&slot=202612101230',
   );
 });
 
@@ -233,8 +246,8 @@ test('fetchMetaSummary falls back to secondary host when primary fails and fails
     hasR14: true,
     hasR15: true,
     maxRounds: 15,
-    window: '7d',
-    windowDays: 7,
+    window: '30d',
+    windowDays: 30,
     lowSampleThreshold: 30,
     generatedAt: '2026-12-10T07:00:00Z',
     overview: {
@@ -257,7 +270,7 @@ test('fetchMetaSummary falls back to secondary host when primary fails and fails
     season: 'seq1',
     playType: 'ally',
     difficulty: 'mode_multi_abyss',
-    window: '7d',
+    window: '30d',
     nowMs: Date.UTC(2026, 11, 10, 12, 55, 42),
     bypassBrowserCache: true,
     fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -286,7 +299,7 @@ test('fetchMetaSummary falls back to secondary host when primary fails and fails
       season: 'seq1',
       playType: 'ally',
       difficulty: 'mode_multi_abyss',
-      window: '7d',
+      window: 'all',
       fetchImpl: (async () => {
         badReqCalls += 1;
         return new Response(JSON.stringify({ ok: false, error: 'invalid_difficulty', message: '无效难度参数' }), { status: 400 });

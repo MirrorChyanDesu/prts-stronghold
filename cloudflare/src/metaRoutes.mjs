@@ -373,13 +373,13 @@ export async function summaryMeta(url, env, json) {
   const season = q.get('season') ?? 'seq1';
   const playType = q.get('playType') ?? 'ally';
   const rawDifficulty = q.get('difficulty') ?? (playType === 'solo' ? 'solo_15_20' : 'mode_multi_abyss');
-  const windowParam = q.get('window') ?? '7d';
+  const windowParam = q.get('window') ?? '30d';
   const invalid = () => json({ ok: false, error: 'invalid_query' }, 400, privateHeaders);
 
   if (
     (season !== 'seq1' && season !== 'seq0') ||
     (playType !== 'ally' && playType !== 'solo') ||
-    (windowParam !== '7d' && windowParam !== '14d' && windowParam !== '30d')
+    (windowParam !== '7d' && windowParam !== '14d' && windowParam !== '30d' && windowParam !== 'all')
   ) {
     return invalid();
   }
@@ -400,8 +400,11 @@ export async function summaryMeta(url, env, json) {
         hasR15: true,
       };
 
-  const windowDays = parseInt(windowParam, 10);
-  const minDay = new Date(Date.now() - (windowDays - 1) * DAY_MS).toISOString().slice(0, 10);
+  const isAllTime = windowParam === 'all';
+  const windowDays = isAllTime ? null : parseInt(windowParam, 10);
+  const minDay = isAllTime ? null : new Date(Date.now() - (windowDays - 1) * DAY_MS).toISOString().slice(0, 10);
+  const dayClause = isAllTime ? '' : ' AND day_utc >= ?';
+  const bindParams = isAllTime ? [season, playType, ...buckets] : [season, playType, ...buckets, minDay];
 
   const { results } = await env.DB.prepare(
     `SELECT dim_type, dim_key,
@@ -414,10 +417,10 @@ export async function summaryMeta(url, env, json) {
        SUM(max_round_sum) AS roundSum,
        SUM(boss_damage_sum) AS damage
      FROM meta_daily_rollup
-     WHERE catalog_version = ? AND play_type = ? AND difficulty_bucket IN (${buckets.map(() => '?').join(',')}) AND day_utc >= ?
+     WHERE catalog_version = ? AND play_type = ? AND difficulty_bucket IN (${buckets.map(() => '?').join(',')})${dayClause}
      GROUP BY dim_type, dim_key`,
   )
-    .bind(season, playType, ...buckets, minDay)
+    .bind(...bindParams)
     .all();
 
   const rows = results ?? [];
