@@ -1,7 +1,8 @@
 import { hashClientIp } from './cryptoAuth.mjs';
 
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
-const publicHeaders = { 'Cache-Control': 'public, max-age=300, s-maxage=3600, stale-while-revalidate=7200' };
+const publicHeaders = { 'Cache-Control': 'public, max-age=60, s-maxage=1800, must-revalidate' };
+const emptyPublicHeaders = { 'Cache-Control': 'public, max-age=60, s-maxage=300, must-revalidate' };
 const DAY_MS = 86_400_000;
 const LOW_SAMPLE_THRESHOLD = 30;
 const MAX_RANKING_ROWS = 200;
@@ -410,6 +411,10 @@ export async function summaryMeta(url, env, json) {
     avgBossDamageShare: avg(overviewRow, 'damage'),
   };
 
+  const summaryHeaders = overview.totalMatches > 0 || totalSeats > 0
+    ? publicHeaders
+    : emptyPublicHeaders;
+
   return json(
     {
       ok: true,
@@ -430,6 +435,6 @@ export async function summaryMeta(url, env, json) {
       strategies,
     },
     200,
-    publicHeaders,
+    summaryHeaders,
   );
 }

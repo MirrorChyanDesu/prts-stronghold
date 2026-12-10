@@ -10,6 +10,7 @@ import {
   fetchMetaSummary,
   getDefaultDifficulty,
   getDifficultyMeta,
+  getMetaCacheSlot,
   getMetaKpiDisplay,
   isExcludedNonStandardMode,
   isLowSample,
@@ -195,6 +196,24 @@ test('jump-to-plaza target builders and URL query parser round-trip cleanly', ()
     }),
     '/api/v1/meta/summary?season=seq1&playType=ally&difficulty=mode_multi_abyss&window=7d',
   );
+  assert.equal(
+    getMetaCacheSlot(Date.UTC(2026, 11, 10, 12, 55, 42)),
+    '202612101230',
+  );
+  assert.equal(
+    getMetaCacheSlot(Date.UTC(2026, 11, 10, 13, 0, 0)),
+    '202612101300',
+  );
+  assert.equal(
+    buildMetaSummaryPath({
+      season: 'seq1',
+      playType: 'ally',
+      difficulty: 'mode_multi_abyss',
+      window: '7d',
+      slot: '202612101230',
+    }),
+    '/api/v1/meta/summary?season=seq1&playType=ally&difficulty=mode_multi_abyss&window=7d&slot=202612101230',
+  );
 });
 
 test('fetchMetaSummary falls back to secondary host when primary fails and fails fast on 400', async () => {
@@ -226,15 +245,17 @@ test('fetchMetaSummary falls back to secondary host when primary fails and fails
     strategies: [],
   };
 
-  const calls: string[] = [];
+  const calls: { url: string; cache?: RequestCache }[] = [];
   const res = await fetchMetaSummary({
     season: 'seq1',
     playType: 'ally',
     difficulty: 'mode_multi_abyss',
     window: '7d',
-    fetchImpl: (async (input: RequestInfo | URL) => {
+    nowMs: Date.UTC(2026, 11, 10, 12, 55, 42),
+    bypassBrowserCache: true,
+    fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      calls.push(url);
+      calls.push({ url, cache: init?.cache });
       if (calls.length === 1) {
         return new Response('bad gateway', { status: 502 });
       }
@@ -246,8 +267,10 @@ test('fetchMetaSummary falls back to secondary host when primary fails and fails
   });
 
   assert.equal(calls.length, 2);
-  assert.match(calls[0], /^https:\/\/api\.prts325\.top\/api\/v1\/meta\/summary/);
-  assert.match(calls[1], /^https:\/\/api\.arknightsprts\.ggff\.net\/api\/v1\/meta\/summary/);
+  assert.match(calls[0].url, /^https:\/\/api\.prts325\.top\/api\/v1\/meta\/summary\?.*slot=202612101230$/);
+  assert.match(calls[1].url, /^https:\/\/api\.arknightsprts\.ggff\.net\/api\/v1\/meta\/summary\?.*slot=202612101230$/);
+  assert.equal(calls[0].cache, 'reload');
+  assert.equal(calls[1].cache, 'reload');
   assert.equal(res.overview.totalMatches, 50);
 
   let badReqCalls = 0;

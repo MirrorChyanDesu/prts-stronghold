@@ -2600,6 +2600,10 @@ test('meta rejects unexpected fields, invalid types, modes and oversized bodies 
 
 test('meta counts one allied match and four distinct seats including their equipment and strategies', async () => {
   const { submit, summary, hash } = metaFixture();
+  const emptyResponse = await summary('slot=202612101230');
+  assert.equal(emptyResponse.status, 200);
+  assert.equal(emptyResponse.headers.get('Cache-Control'), 'public, max-age=60, s-maxage=300, must-revalidate');
+  assert.equal((await emptyResponse.json()).overview.totalMatches, 0);
   for (let i = 1; i <= 4; i++) {
     const res = await submit({ matchDedupeHash: hash(110).toUpperCase(), seatDedupeHash: hash(i) });
     assert.equal(res.status, 200);
@@ -2607,8 +2611,8 @@ test('meta counts one allied match and four distinct seats including their equip
   }
   const duplicate = await submit({ matchDedupeHash: hash(110), seatDedupeHash: hash(2) });
   assert.deepEqual(await duplicate.json(), { ok: true, accepted: false, duplicate: true });
-  const response = await summary();
-  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300, s-maxage=3600, stale-while-revalidate=7200');
+  const response = await summary('slot=202612101230');
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=60, s-maxage=1800, must-revalidate');
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
   const { overview, archetypes, operators, strategies } = await response.json();
   assert.deepEqual(overview, { totalMatches: 1, totalSeats: 4, clearRate: 1, r14ClearRate: 1, r15ClearRate: 1,

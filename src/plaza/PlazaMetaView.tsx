@@ -115,19 +115,26 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
   const [difficulty, setDifficulty] = useState<string>(() => getDefaultDifficulty('ally'));
   const [windowRange, setWindowRange] = useState<MetaWindow>('7d');
   const [activeTab, setActiveTab] = useState<MetaLeaderboardTab>('archetypes');
-  const [reloadNonce, setReloadNonce] = useState(0);
+  const [manualRefresh, setManualRefresh] = useState<{ nonce: number; key: string }>({ nonce: 0, key: '' });
 
   const [data, setData] = useState<MetaSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const filterKey = `${sequence}|${playType}|${difficulty}|${windowRange}`;
 
   const handleSelectPlayType = useCallback((next: MetaPlayType) => {
     setPlayType(next);
     setDifficulty(getDefaultDifficulty(next));
   }, []);
 
+  const handleManualRefresh = useCallback(() => {
+    setManualRefresh(prev => ({ nonce: prev.nonce + 1, key: filterKey }));
+  }, [filterKey]);
+
   useEffect(() => {
     const controller = new AbortController();
+    const bypassBrowserCache = manualRefresh.nonce > 0 && manualRefresh.key === filterKey;
     setLoading(true);
     setError(null);
     void fetchMetaSummary({
@@ -135,6 +142,7 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
       playType,
       difficulty,
       window: windowRange,
+      bypassBrowserCache,
       signal: controller.signal,
     }).then(res => {
       if (!controller.signal.aborted) {
@@ -148,7 +156,7 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
       setLoading(false);
     });
     return () => controller.abort();
-  }, [difficulty, playType, reloadNonce, sequence, windowRange]);
+  }, [difficulty, filterKey, manualRefresh, playType, sequence, windowRange]);
 
   const difficultyOptions = META_DIFFICULTY_OPTIONS[playType];
   const selectedDiffMeta = useMemo(
@@ -296,7 +304,7 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
               className="d-button d-small wm-refresh-btn"
               disabled={loading}
               aria-label={loading ? '正在刷新环境周报' : '刷新环境周报'}
-              onClick={() => setReloadNonce(n => n + 1)}
+              onClick={handleManualRefresh}
             >
               <RefreshCw size={12} className={loading ? 'p-spin' : undefined} aria-hidden="true" />
               <span>{loading ? '加载中' : '刷新'}</span>
@@ -343,7 +351,7 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
           </div>
 
           <p className="wm-notice-copy">
-            汇总玩家自愿匿名分享的常规卫戍对局，自动排除入门协议与单人作战关卡；样本不足 30 局的条目降权置底并标示。数据每小时更新。
+            汇总玩家自愿匿名分享的常规卫戍对局，自动排除入门协议与单人作战关卡；样本不足 30 局的条目降权置底并标示。数据每 30 分钟更新。
           </p>
         </div>
       </section>
@@ -446,7 +454,7 @@ export const PlazaMetaView: React.FC<PlazaMetaViewProps> = React.memo(({
             <button
               type="button"
               className="d-button d-small d-primary"
-              onClick={() => setReloadNonce(n => n + 1)}
+              onClick={handleManualRefresh}
             >
               <RefreshCw size={12} aria-hidden="true" />
               <span>重新加载</span>

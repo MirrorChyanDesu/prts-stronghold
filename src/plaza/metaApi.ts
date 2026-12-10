@@ -98,6 +98,8 @@ export interface MetaPlazaJumpTarget {
 
 export const META_LOW_SAMPLE_THRESHOLD = 30;
 export const META_DEFAULT_TIMEOUT_MS = 10_000;
+export const META_CACHE_SLOT_MINUTES = 30;
+export const META_CACHE_SLOT_MS = META_CACHE_SLOT_MINUTES * 60_000;
 
 export const META_EXCLUDED_NON_STANDARD_MODES: readonly string[] = [
   'mode_training_2',
@@ -216,11 +218,24 @@ export function resolveMetaApiCandidates(baseUrlOverride?: string): string[] {
   return [PRIMARY_API_BASE, FALLBACK_API_BASE];
 }
 
+export function getMetaCacheSlot(nowMs = Date.now()): string {
+  const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const aligned = Math.floor(safeNow / META_CACHE_SLOT_MS) * META_CACHE_SLOT_MS;
+  const d = new Date(aligned);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mi = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${yyyy}${mm}${dd}${hh}${mi}`;
+}
+
 export function buildMetaSummaryPath(params: {
   season?: MetaSeasonId;
   playType: MetaPlayType;
   difficulty: string;
   window?: MetaWindow;
+  slot?: string;
 }): string {
   const season = params.season ?? CURRENT_SEQUENCE_ID;
   const window = params.window ?? '7d';
@@ -230,6 +245,8 @@ export function buildMetaSummaryPath(params: {
     difficulty: params.difficulty,
     window,
   });
+  const cleanSlot = params.slot?.trim();
+  if (cleanSlot) query.set('slot', cleanSlot);
   return `/api/v1/meta/summary?${query.toString()}`;
 }
 
@@ -258,6 +275,7 @@ async function fetchAttempt(
   attemptTimeoutMs: number,
   callerSignal?: AbortSignal,
   fetchImpl: typeof fetch = fetch,
+  cacheMode?: RequestCache,
 ): Promise<{ ok: boolean; status: number; text: string }> {
   throwIfAborted(callerSignal);
   // Inner timeout controller stays isolated per base URL so a primary timeout never kills fallback retries.
@@ -275,6 +293,7 @@ async function fetchAttempt(
     resp = await fetchImpl(url, {
       method: 'GET',
       headers: { Accept: 'application/json' },
+      ...(cacheMode ? { cache: cacheMode } : {}),
       signal: attemptController.signal,
     });
     const text = typeof resp.text === 'function'
@@ -299,6 +318,9 @@ export interface FetchMetaSummaryOptions {
   playType: MetaPlayType;
   difficulty: string;
   window?: MetaWindow;
+  slot?: string;
+  nowMs?: number;
+  bypassBrowserCache?: boolean;
   baseUrl?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -306,11 +328,19 @@ export interface FetchMetaSummaryOptions {
 }
 
 export async function fetchMetaSummary(options: FetchMetaSummaryOptions): Promise<MetaSummaryResponse> {
-  const path = buildMetaSummaryPath(options);
+  const slot = options.slot ?? getMetaCacheSlot(options.nowMs);
+  const path = buildMetaSummaryPath({
+    season: options.season,
+    playType: options.playType,
+    difficulty: options.difficulty,
+    window: options.window,
+    slot,
+  });
   const candidates = resolveMetaApiCandidates(options.baseUrl);
   const totalBudgetMs = Math.max(100, options.timeoutMs ?? META_DEFAULT_TIMEOUT_MS);
   const deadline = Date.now() + totalBudgetMs;
   const fetchImpl = options.fetchImpl ?? fetch;
+  const cacheMode: RequestCache | undefined = options.bypassBrowserCache ? 'reload' : undefined;
   let lastError: MetaApiError | null = null;
 
   for (let i = 0; i < candidates.length; i++) {
@@ -326,7 +356,7 @@ export async function fetchMetaSummary(options: FetchMetaSummaryOptions): Promis
     const url = `${candidates[i]}${path}`;
 
     try {
-      const resp = await fetchAttempt(url, perAttemptMs, options.signal, fetchImpl);
+      const resp = await fetchAttempt(url, perAttemptMs, options.signal, fetchImpl, cacheMode);
       if (!resp.ok) {
         let serverMsg = `请求失败（HTTP ${resp.status}）`;
         let serverCode = `http_${resp.status}`;
