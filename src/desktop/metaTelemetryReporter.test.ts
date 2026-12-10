@@ -48,15 +48,17 @@ function makeSampleRecord(overrides: {
       match: 88,
       round: Math.max(14, ...(defeated.length ? defeated : [6])),
       self,
-      mode: modeId,
+    },
+    battle_config: {
+      mode_id: modeId,
       stage_id: 'act3autochess_m03',
       catalog_version: 'V3_1_1',
-      boss: '乌萨斯的怒火',
-      boss_rounds: modeId === 'mode_single_funny' ? [9] : modeId === 'mode_multi_funny' ? [14] : [14, 15],
-      defeated_boss_rounds: defeated,
-      banned_covenants: ['维多利亚', '谢拉格'],
+      boss_id: '乌萨斯的怒火',
+      banned_bonds: ['victoriaShip', 'kjeragShip'],
       banned_char_ids: ['char_002_amiya', 'char_1035_wisdel'],
     },
+    boss_rounds: modeId === 'mode_single_funny' ? [9] : modeId === 'mode_multi_funny' ? [14] : [14, 15],
+    defeated_boss_rounds: defeated,
     players: overrides.names ?? { 1: '敏感玩家A', 2: '敏感队友B', 3: '敏感队友C', 4: '敏感队友D' },
     eliminated: overrides.eliminated ?? {},
     rounds: {
@@ -65,8 +67,8 @@ function makeSampleRecord(overrides: {
         boss_status: 'reported',
         boss_damage: { 1: 4200000, 2: 3800000, 3: 1000000, 4: 1000000 },
         boss_official: [
-          { player: self, identifier: 101, char_id: 'char_4009_irene', operator_name: '艾丽妮', damage: 2800000 },
-          { player: self, identifier: 102, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 1400000 },
+          { player: self, identifier: 29, char_id: 'char_4009_irene', operator_name: '艾丽妮', damage: 2800000 },
+          { player: self, identifier: 96, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 1400000 },
         ],
       },
       15: {
@@ -74,8 +76,8 @@ function makeSampleRecord(overrides: {
         boss_status: 'reported',
         boss_damage: { 1: 5000000, 2: 5000000 },
         boss_official: [
-          { player: self, identifier: 101, char_id: 'char_4009_irene', operator_name: '艾丽妮', damage: 3500000 },
-          { player: self, identifier: 102, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 1500000 },
+          { player: self, identifier: 29, char_id: 'char_4009_irene', operator_name: '艾丽妮', damage: 3500000 },
+          { player: self, identifier: 96, char_id: 'char_4064_mlynar', operator_name: '玛恩纳', damage: 1500000 },
         ],
       },
     },
@@ -86,31 +88,33 @@ function makeSampleRecord(overrides: {
         shop_level: 6,
         skill_id: 'aceffect_band_01',
         strategist: '可露希尔',
-        deployed: [
-          {
-            inst_id: 1,
-            identifier: 101,
-            chess_id: 'chess_char_4009_irene',
-            char_id: 'char_4009_irene',
-            name: '艾丽妮',
-            tier: 6,
-            is_golden: true,
-            skill_index: 3,
-            uniequip_id: 'uniequip_002_irene',
-            equip_ids: [901, 902],
-          },
-          {
-            inst_id: 2,
-            identifier: 102,
-            chess_id: 'chess_char_4064_mlynar',
-            char_id: 'char_4064_mlynar',
-            name: '玛恩纳',
-            tier: 6,
-            is_golden: false,
-            skill_index: 3,
-            equip_ids: [901],
-          },
-        ],
+        deployed: withBonds
+          ? [
+              {
+                inst_id: 1,
+                identifier: 29,
+                chess_id: 'chess_char_5_03_b',
+                char_id: 'char_4009_irene',
+                name: '艾丽妮',
+                tier: 5,
+                is_golden: true,
+                skill_index: 3,
+                uniequip_id: 'uniequip_002_irene',
+                equip_ids: [901, 902],
+              },
+              {
+                inst_id: 2,
+                identifier: 96,
+                chess_id: 'chess_char_4_13_a',
+                char_id: 'char_4064_mlynar',
+                name: '玛恩纳',
+                tier: 4,
+                is_golden: false,
+                skill_index: 3,
+                equip_ids: [901],
+              },
+            ]
+          : [],
         bench: [],
         equips: [
           { inst_id: 901, identifier: 901, chess_id: 'chess_equip_1', trap_id: 'trap_110_sword', name: '战术重刃', tier: 6, is_golden: false, item_type: 'EQUIP' },
@@ -119,7 +123,7 @@ function makeSampleRecord(overrides: {
         shop_goods: [],
         squad: [],
         active_bonds: withBonds
-          ? [{ bond_id: 'yan', stacks: 48, op_count: 6, active: true }]
+          ? [{ bond_id: 'yanShip', stacks: 48, op_count: 6, active: true }]
           : [],
       },
     },
