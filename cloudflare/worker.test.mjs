@@ -7,6 +7,13 @@ import { getClientIp, hashClientIp } from './src/cryptoAuth.mjs';
 import { buildAliyunDirectMailRequest } from './src/mailer.mjs';
 import { canonicalizeStrategyId } from './src/metaRoutes.mjs';
 import plazaPagesWorker from './src/plazaPagesWorker.mjs';
+import {
+  buildAfdianSign,
+  fetchAllAfdianSponsors,
+  hashAfdianUserId,
+  parseBaselineSponsorsFromSource,
+  pushSponsorSync,
+} from './scripts/sync-sponsors.mjs';
 
 const origin = 'https://api.arknightsprts.ggff.net';
 const token = 'unit-test-token';
@@ -2797,4 +2804,242 @@ test('plazaPagesWorker returns 404 no-store for missing static assets and serves
   const postRes = await plazaPagesWorker.fetch(new Request('https://origin-plaza.prts325.top/meta', { method: 'POST' }), env);
   assert.equal(postRes.status, 405);
   assert.equal(postRes.headers.get('Cache-Control'), 'no-store');
+});
+
+test('sponsors API handles public sanitized listing, ETag 304, auth guard, increment, hide retention and uid placeholder migration', async () => {
+  const { send } = sqlitePlazaFixture();
+
+  // 1. Empty table returns empty list cleanly
+  const emptyRes = await send('/v1/sponsors');
+  assert.equal(emptyRes.status, 200);
+  const emptyJson = await emptyRes.json();
+  assert.deepEqual(emptyJson, { ok: true, source: 'd1', updatedAt: null, count: 0, items: [] });
+
+  // 2. Admin routes require valid ADMIN_TOKEN
+  assert.equal((await send('/v1/admin/sponsors')).status, 401);
+  assert.equal((await send('/v1/admin/sponsors/sync', { method: 'POST', body: '{}' })).status, 401);
+  assert.equal(
+    (await send('/v1/admin/sponsors/sync', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer wrong-token' },
+      body: JSON.stringify({ items: [{ name: '测试', amount: 10, source: 'afdian' }] }),
+    })).status,
+    401,
+  );
+
+  // 3. Reject malformed payloads
+  for (const badPayload of [
+    {},
+    { items: [] },
+    { items: [{ name: '', amount: 10, source: 'afdian' }] },
+    { items: [{ name: '非法\n换行', amount: 10, source: 'afdian' }] },
+    { items: [{ name: '负金额', amount: -5, source: 'afdian' }] },
+    { items: [{ name: '未知渠道', amount: 10, source: 'wechat' }] },
+  ]) {
+    const res = await send('/v1/admin/sponsors/sync', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(badPayload),
+    });
+    assert.equal(res.status, 400);
+  }
+
+  // 4. Sync baseline records (name-based afdian placeholder + early + manual)
+  const sync1 = await send('/v1/admin/sponsors/sync', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      items: [
+        { name: '浅巷墨漓乀', amount: 30, source: 'afdian', badge: '早期核心', sortOrder: 0 },
+        { name: '鱿鱼丝', amount: 20, source: 'early', sortOrder: 1 },
+        { name: '匿名测试', amount: 15, source: 'manual', hidden: true, sortOrder: 2 },
+      ],
+    }),
+  });
+  assert.equal(sync1.status, 200);
+  const sync1Json = await sync1.json();
+  assert.equal(sync1Json.ok, true);
+  assert.equal(sync1Json.upserted, 3);
+  assert.equal(sync1Json.totalVisible, 2);
+
+  // 5. Public endpoint strips private fields and supports ETag 304
+  const pub1 = await send('/v1/sponsors');
+  assert.equal(pub1.status, 200);
+  const etag = pub1.headers.get('ETag');
+  assert.ok(etag && etag.startsWith('W/"sp-'));
+  const pub1Json = await pub1.json();
+  assert.equal(pub1Json.count, 2);
+  assert.deepEqual(pub1Json.items, [
+    { name: '浅巷墨漓乀', amount: 30, source: 'afdian', badge: '早期核心' },
+    { name: '鱿鱼丝', amount: 20, source: 'early' },
+  ]);
+  const notModified = await send('/api/v1/sponsors', { headers: { 'If-None-Match': etag } });
+  assert.equal(notModified.status, 304);
+
+  // 6. Increment amount + verify omitted hidden flag preserves hidden=true
+  const sync2 = await send('/v1/admin/sponsors/sync', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      items: [
+        { name: '鱿鱼丝', amount: 15, source: 'early', amountMode: 'increment' },
+        { name: '匿名测试', amount: 25, source: 'manual', amountMode: 'set' },
+      ],
+    }),
+  });
+  assert.equal(sync2.status, 200);
+  const pub2 = await (await send('/v1/sponsors?_t=1')).json();
+  assert.equal(pub2.count, 2);
+  assert.equal(pub2.items[0].name, '鱿鱼丝');
+  assert.equal(pub2.items[0].amount, 35);
+
+  // 7. First Afdian Open API pull with uid:* smoothly migrates earlier name:* placeholder without duplicating
+  const uidKey = hashAfdianUserId('afdian-raw-user-001');
+  const sync3 = await send('/v1/admin/sponsors/sync', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      items: [
+        { name: '浅巷墨漓乀', amount: 40, source: 'afdian', externalKey: uidKey, amountMode: 'set' },
+      ],
+    }),
+  });
+  assert.equal(sync3.status, 200);
+  const sync3Json = await sync3.json();
+  assert.equal(sync3Json.migratedPlaceholders, 1);
+
+  // 8. Subsequent rename of the same uid:* updates in-place and retains inherited badge
+  const sync4 = await send('/v1/admin/sponsors/sync', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      items: [
+        { name: '浅巷墨漓改名版', amount: 50, source: 'afdian', externalKey: uidKey, amountMode: 'set' },
+      ],
+    }),
+  });
+  assert.equal(sync4.status, 200);
+
+  const adminList = await (await send('/v1/admin/sponsors', {
+    headers: { Authorization: `Bearer ${token}` },
+  })).json();
+  assert.equal(adminList.count, 3);
+  const migratedRow = adminList.items.find(row => row.externalKey === uidKey);
+  assert.ok(migratedRow);
+  assert.equal(migratedRow.name, '浅巷墨漓改名版');
+  assert.equal(migratedRow.amount, 50);
+  assert.equal(migratedRow.badge, '早期核心');
+
+  // 9. Explicit deleteIds removes row cleanly
+  const hiddenRow = adminList.items.find(row => row.name === '匿名测试');
+  const delRes = await send('/v1/admin/sponsors/sync', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ deleteIds: [hiddenRow.id] }),
+  });
+  assert.equal(delRes.status, 200);
+  assert.equal((await delRes.json()).deleted, 1);
+  const adminAfterDel = await (await send('/v1/admin/sponsors', {
+    headers: { Authorization: `Bearer ${token}` },
+  })).json();
+  assert.equal(adminAfterDel.count, 2);
+});
+
+test('sync-sponsors CLI helpers: Afdian MD5 signing, multi-page pull, baseline parser, and non-idempotent retry guard', async () => {
+  // Exact Afdian Open API doc vector: md5('123params{"page":1}ts1624339905user_idabc')
+  const sign = buildAfdianSign({
+    token: '123',
+    userId: 'abc',
+    paramsJson: '{"page":1}',
+    ts: 1624339905,
+  });
+  assert.equal(sign, '51c9ed02cecefb0d96264675eb2980be');
+
+  // Parse real src/plaza/plazaSponsors.ts baseline
+  const baselineSource = fs.readFileSync(new URL('../src/plaza/plazaSponsors.ts', import.meta.url), 'utf8');
+  const parsedBaseline = parseBaselineSponsorsFromSource(baselineSource);
+  assert.equal(parsedBaseline.length, 8);
+  assert.equal(parsedBaseline[0].name, '浅巷墨漓乀');
+  assert.equal(parsedBaseline[6].source, 'early');
+
+  // Multi-page Afdian pull deduplicates, hashes raw user_id, and skips zero-amount records
+  const requestedPages = [];
+  const pulled = await fetchAllAfdianSponsors({
+    userId: 'creator-1',
+    token: 'secret-token',
+    nowSec: () => 1700000000,
+    fetchImpl: async (_url, init) => {
+      const reqBody = JSON.parse(init.body);
+      const { page } = JSON.parse(reqBody.params);
+      requestedPages.push(page);
+      assert.equal(
+        reqBody.sign,
+        buildAfdianSign({ token: 'secret-token', userId: 'creator-1', paramsJson: reqBody.params, ts: 1700000000 }),
+      );
+      if (page === 1) {
+        return Response.json({
+          ec: 200,
+          em: '',
+          data: {
+            total_count: 3,
+            total_page: 2,
+            list: [
+              { user: { user_id: 'u1', name: '博士甲' }, all_sum_amount: '30.00', create_time: 1700000000, last_pay_time: 1700100000 },
+              { user: { user_id: 'u0', name: '零元用户' }, all_sum_amount: '0.00' },
+            ],
+          },
+        });
+      }
+      return Response.json({
+        ec: 200,
+        em: '',
+        data: {
+          total_count: 3,
+          total_page: 2,
+          list: [
+            { user: { user_id: 'u2', name: '博士乙' }, all_sum_amount: '15.50', create_time: 1700050000 },
+          ],
+        },
+      });
+    },
+  });
+  assert.deepEqual(requestedPages, [1, 2]);
+  assert.equal(pulled.skipped, 1);
+  assert.equal(pulled.items.length, 2);
+  assert.equal(pulled.items[0].name, '博士甲');
+  assert.equal(pulled.items[0].amount, 30);
+  assert.ok(pulled.items[0].externalKey.startsWith('uid:'));
+  assert.ok(!pulled.items[0].externalKey.includes('u1'));
+
+  // Idempotent `set` mode falls back to secondary API base on 502; non-idempotent `increment` must NOT retry
+  const calledBasesSet = [];
+  const fallbackResult = await pushSponsorSync({
+    apiBases: ['https://primary.example', 'https://backup.example'],
+    adminToken: 'tok',
+    payload: { items: [{ name: '博士甲', amount: 30, source: 'afdian', amountMode: 'set' }] },
+    fetchImpl: async url => {
+      calledBasesSet.push(new URL(url).origin);
+      if (url.startsWith('https://primary.example')) {
+        return new Response('bad gateway', { status: 502 });
+      }
+      return Response.json({ ok: true, upserted: 1, deleted: 0, migratedPlaceholders: 0, totalVisible: 1, updatedAt: '2026-12-11T00:00:00.000Z' });
+    },
+  });
+  assert.deepEqual(calledBasesSet, ['https://primary.example', 'https://backup.example']);
+  assert.equal(fallbackResult.base, 'https://backup.example');
+
+  const calledBasesInc = [];
+  await assert.rejects(
+    () => pushSponsorSync({
+      apiBases: ['https://primary.example', 'https://backup.example'],
+      adminToken: 'tok',
+      payload: { items: [{ name: '博士甲', amount: 10, source: 'early', amountMode: 'increment' }] },
+      fetchImpl: async url => {
+        calledBasesInc.push(new URL(url).origin);
+        throw new Error('socket hang up');
+      },
+    }),
+    /防重复累加/,
+  );
+  assert.deepEqual(calledBasesInc, ['https://primary.example']);
 });

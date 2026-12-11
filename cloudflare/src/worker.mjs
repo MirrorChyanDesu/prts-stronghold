@@ -1,4 +1,9 @@
 import { submitMeta, summaryMeta } from './metaRoutes.mjs';
+import {
+  handleAdminListSponsors,
+  handleAdminSyncSponsors,
+  handleListSponsors,
+} from './sponsorRoutes.mjs';
 import { relayRequest } from './companionRelay.mjs';
 export { CompanionRelayRoom } from './companionRelay.mjs';
 import {
@@ -304,6 +309,7 @@ export default {
       }
       if (method === 'POST' && (pathname === '/api/v1/meta/submit' || pathname === '/v1/meta/submit')) return await submitMeta(request, env, json);
       if (method === 'GET' && (pathname === '/api/v1/meta/summary' || pathname === '/v1/meta/summary')) return await summaryMeta(url, env, json);
+      if (method === 'GET' && (pathname === '/v1/sponsors' || pathname === '/api/v1/sponsors')) return await handleListSponsors(request, url, env, ctx);
       if (pathname.startsWith('/v1/companion/')) return await relayRequest(request, env);
       if ((method === 'GET' || method === 'HEAD') && pathname === '/health') {
         return method === 'HEAD'
@@ -400,6 +406,8 @@ export default {
         if (method === 'DELETE' && adminCommentMatch) return await handleAdminDeleteComment(env, decodeURIComponent(adminCommentMatch[1]), request, ctx);
         const adminBanMatch = /^\/v1\/admin\/users\/([A-Za-z0-9._-]{1,80})\/ban$/.exec(pathname);
         if (method === 'POST' && adminBanMatch) return await handleAdminBanUser(env, decodeURIComponent(adminBanMatch[1]));
+        if (method === 'GET' && pathname === '/v1/admin/sponsors') return await handleAdminListSponsors(env);
+        if (method === 'POST' && pathname === '/v1/admin/sponsors/sync') return await handleAdminSyncSponsors(request, env, ctx);
       }
 
       return json({ error: 'not_found' }, 404);

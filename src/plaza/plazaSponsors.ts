@@ -1,6 +1,7 @@
 // 青逝痕 Tenkinoko 制作
+import { FALLBACK_API_BASE, isLegacyAndroidLocalShell, PRIMARY_API_BASE } from '../shared/prtsEndpoints';
 
-export type SponsorSource = 'afdian' | 'early';
+export type SponsorSource = 'afdian' | 'early' | 'manual';
 
 export type SponsorTierId = 'spark' | 'surge' | 'amber' | 'originium';
 
@@ -9,7 +10,7 @@ export interface SponsorRecord {
   name: string;
   /** 单笔或记录金额（人民币元） */
   amount: number;
-  /** 赞助渠道：爱发电 / 早期赞助 */
+  /** 赞助渠道：爱发电 / 早期赞助 / 手动补录 */
   source: SponsorSource;
   /** 可选自定义展示标签（如“早期赞助”） */
   badge?: string;
@@ -33,6 +34,19 @@ export interface ResolvedSponsorEntry {
   tooltip: string;
 }
 
+export interface LiveSponsorsResult {
+  entries: ResolvedSponsorEntry[];
+  updatedAt: string | null;
+  apiBase: string;
+}
+
+export interface FetchLiveSponsorsOptions {
+  baseUrl?: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
 export const SPONSOR_TIER_TABLE: readonly SponsorTierMeta[] = [
   { id: 'originium', label: '核心后勤', minAmount: 30 },
   { id: 'amber', label: '琥珀补给', minAmount: 20 },
@@ -41,7 +55,8 @@ export const SPONSOR_TIER_TABLE: readonly SponsorTierMeta[] = [
 ] as const;
 
 /**
- * 网页广场公益赞助特别鸣谢名单（不含任何订单号、用户 ID 等私密字段）
+ * 网页广场公益赞助特别鸣谢名单（本地兜底基线，不含任何订单号、用户 ID 等私密字段）
+ * - 线上正常访问时优先拉取 GET /v1/sponsors 实时 D1 名单，断网或空库自动回退此基线
  * - 爱发电账单核对基线：2026-11-30 ~ 2026-12-07（6 位）
  * - 早期公益赞助：2 位
  */
@@ -57,6 +72,17 @@ export const SPONSOR_RECORDS: readonly SponsorRecord[] = [
   { name: '鱿鱼丝', amount: 20, source: 'early' },
   { name: '不理我，行！', amount: 10, source: 'early' },
 ] as const;
+
+const ENV_PLAZA_API_BASE = (
+  typeof import.meta !== 'undefined'
+    ? (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_PLAZA_API_BASE
+    : undefined
+)?.trim();
+
+const LIVE_SPONSORS_SESSION_KEY = 'prts_plaza_live_sponsors_v1';
+const LIVE_SPONSORS_SESSION_TTL_MS = 10 * 60 * 1000;
+const DEFAULT_SPONSOR_FETCH_TIMEOUT_MS = 4000;
+const MAX_SPONSOR_TOTAL_BUDGET_MS = 8500;
 
 export function resolveSponsorTier(amount: number): SponsorTierId {
   const safe = Number.isFinite(amount) ? Math.max(0, amount) : 0;
@@ -78,6 +104,11 @@ export function formatSponsorAmount(amount: number): string {
   return `¥${safe.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}`;
 }
 
+function normalizeSponsorSource(raw: unknown): SponsorSource {
+  if (raw === 'early' || raw === 'manual' || raw === 'afdian') return raw;
+  return 'afdian';
+}
+
 /**
  * 合并同名赞助记录、计算累计金额与视觉档位，并按总金额降序排列（同额保留原序）。
  */
@@ -86,24 +117,28 @@ export function buildSponsorWallEntries(
 ): ResolvedSponsorEntry[] {
   const merged = new Map<
     string,
-    { name: string; amount: number; source: SponsorSource; isEarly: boolean; firstIndex: number }
+    { name: string; amount: number; source: SponsorSource; isEarly: boolean; badge: string; firstIndex: number }
   >();
 
   records.forEach((rec, idx) => {
     const cleanName = String(rec.name ?? '').trim();
     const numericAmount = Number(rec.amount);
     if (!cleanName || !Number.isFinite(numericAmount) || numericAmount <= 0) return;
+    const source = normalizeSponsorSource(rec.source);
+    const badge = typeof rec.badge === 'string' ? rec.badge.trim() : '';
     const key = cleanName.toLowerCase();
     const existing = merged.get(key);
     if (existing) {
       existing.amount = Math.round((existing.amount + numericAmount) * 100) / 100;
-      if (rec.source === 'early') existing.isEarly = true;
+      if (source === 'early') existing.isEarly = true;
+      if (!existing.badge && badge) existing.badge = badge;
     } else {
       merged.set(key, {
         name: cleanName,
         amount: Math.round(numericAmount * 100) / 100,
-        source: rec.source,
-        isEarly: rec.source === 'early',
+        source,
+        isEarly: source === 'early',
+        badge,
         firstIndex: idx,
       });
     }
@@ -118,7 +153,8 @@ export function buildSponsorWallEntries(
       const tier = resolveSponsorTier(item.amount);
       const tierLabel = getSponsorTierLabel(tier);
       const amountText = formatSponsorAmount(item.amount);
-      const sourceText = item.isEarly ? '早期赞助' : '爱发电赞助';
+      const sourceText = item.badge
+        || (item.isEarly ? '早期赞助' : item.source === 'manual' ? '公益赞助' : '爱发电赞助');
       return {
         id: `sp-${idx}-${item.name}`,
         name: item.name,
@@ -134,3 +170,152 @@ export function buildSponsorWallEntries(
 }
 
 export const RESOLVED_SPONSOR_ENTRIES: readonly ResolvedSponsorEntry[] = buildSponsorWallEntries(SPONSOR_RECORDS);
+
+export function getSponsorEntriesSignature(entries: readonly ResolvedSponsorEntry[]): string {
+  return entries.map(e => `${e.name}|${e.amount}|${e.isEarly ? 1 : 0}|${e.tooltip}`).join('\n');
+}
+
+export function resolveSponsorApiCandidates(baseUrlOverride?: string): string[] {
+  if (baseUrlOverride) return [baseUrlOverride.replace(/\/+$/, '')];
+  if (ENV_PLAZA_API_BASE) return [ENV_PLAZA_API_BASE.replace(/\/+$/, '')];
+  if (isLegacyAndroidLocalShell()) return [FALLBACK_API_BASE];
+  return [PRIMARY_API_BASE, FALLBACK_API_BASE];
+}
+
+export function parseSponsorApiResponse(raw: unknown): { records: SponsorRecord[]; updatedAt: string | null } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { records: [], updatedAt: null };
+  }
+  const obj = raw as Record<string, unknown>;
+  const list = Array.isArray(obj.items) ? obj.items : [];
+  const records: SponsorRecord[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const row = item as Record<string, unknown>;
+    const name = typeof row.name === 'string' ? row.name.trim() : '';
+    const amount = Number(row.amount);
+    if (!name || !Number.isFinite(amount) || amount <= 0) continue;
+    const record: SponsorRecord = {
+      name,
+      amount: Math.round(amount * 100) / 100,
+      source: normalizeSponsorSource(row.source),
+    };
+    if (typeof row.badge === 'string' && row.badge.trim()) {
+      record.badge = row.badge.trim();
+    }
+    records.push(record);
+  }
+  const updatedAt = typeof obj.updatedAt === 'string' && obj.updatedAt.trim() ? obj.updatedAt.trim() : null;
+  return { records, updatedAt };
+}
+
+export function readCachedLiveSponsors(nowMs = Date.now()): ResolvedSponsorEntry[] | null {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return null;
+    const raw = window.sessionStorage.getItem(LIVE_SPONSORS_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: number; records?: SponsorRecord[] };
+    if (!parsed || typeof parsed.savedAt !== 'number' || nowMs - parsed.savedAt > LIVE_SPONSORS_SESSION_TTL_MS) {
+      return null;
+    }
+    const { records } = parseSponsorApiResponse({ items: parsed.records });
+    if (records.length === 0) return null;
+    const built = buildSponsorWallEntries(records);
+    return built.length > 0 ? built : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedLiveSponsors(records: readonly SponsorRecord[], nowMs = Date.now()): void {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage || records.length === 0) return;
+    window.sessionStorage.setItem(
+      LIVE_SPONSORS_SESSION_KEY,
+      JSON.stringify({ savedAt: nowMs, records }),
+    );
+  } catch {
+    // 隐私模式或存储受限时静默忽略
+  }
+}
+
+async function fetchSponsorCandidate(
+  url: string,
+  attemptTimeoutMs: number,
+  callerSignal: AbortSignal | undefined,
+  fetchImpl: typeof fetch,
+): Promise<{ ok: boolean; json: unknown }> {
+  if (callerSignal?.aborted) {
+    throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+  }
+  const attemptController = new AbortController();
+  const onCallerAbort = () => attemptController.abort(callerSignal?.reason);
+  callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+  const timer = setTimeout(() => {
+    attemptController.abort(Object.assign(new Error(`Timeout after ${attemptTimeoutMs}ms`), { name: 'TimeoutError' }));
+  }, attemptTimeoutMs);
+
+  let resp: Response | undefined;
+  try {
+    resp = await fetchImpl(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: attemptController.signal,
+    });
+    if (!resp.ok) {
+      void resp.body?.cancel?.().catch(() => {});
+      return { ok: false, json: null };
+    }
+    const data = await resp.json();
+    return { ok: true, json: data };
+  } catch (err) {
+    void resp?.body?.cancel?.().catch(() => {});
+    if (callerSignal?.aborted) throw err;
+    return { ok: false, json: null };
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  }
+}
+
+/**
+ * 静默拉取云端实时赞助鸣谢名单（主备回退 + 独立单跳超时），失败或空表时返回 null 交由静态基线兜底。
+ */
+export async function fetchLiveSponsors(
+  options: FetchLiveSponsorsOptions = {},
+): Promise<LiveSponsorsResult | null> {
+  const fetchImpl = options.fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
+  if (!fetchImpl) return null;
+
+  const candidates = resolveSponsorApiCandidates(options.baseUrl);
+  const perAttemptTimeout = Math.max(800, Math.min(options.timeoutMs ?? DEFAULT_SPONSOR_FETCH_TIMEOUT_MS, 6000));
+  const startedAt = Date.now();
+
+  for (const base of candidates) {
+    if (options.signal?.aborted) return null;
+    const elapsed = Date.now() - startedAt;
+    const remaining = MAX_SPONSOR_TOTAL_BUDGET_MS - elapsed;
+    if (remaining <= 200) break;
+
+    const attemptTimeout = Math.min(perAttemptTimeout, remaining);
+    try {
+      const res = await fetchSponsorCandidate(
+        `${base}/v1/sponsors`,
+        attemptTimeout,
+        options.signal,
+        fetchImpl,
+      );
+      if (!res.ok) continue;
+      const { records, updatedAt } = parseSponsorApiResponse(res.json);
+      if (records.length === 0) return null;
+      const entries = buildSponsorWallEntries(records);
+      if (entries.length === 0) return null;
+      writeCachedLiveSponsors(records);
+      return { entries, updatedAt, apiBase: base };
+    } catch {
+      if (options.signal?.aborted) return null;
+    }
+  }
+
+  return null;
+}

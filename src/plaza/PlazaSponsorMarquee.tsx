@@ -1,7 +1,13 @@
 // 青逝痕 Tenkinoko 制作
 import { memo, useEffect, useRef, useState } from 'react';
 import { ExternalLink, Zap } from 'lucide-react';
-import { RESOLVED_SPONSOR_ENTRIES, type ResolvedSponsorEntry } from './plazaSponsors';
+import {
+  fetchLiveSponsors,
+  getSponsorEntriesSignature,
+  readCachedLiveSponsors,
+  RESOLVED_SPONSOR_ENTRIES,
+  type ResolvedSponsorEntry,
+} from './plazaSponsors';
 
 const MARQUEE_SPEED_PX_PER_SEC = 42;
 const MARQUEE_REPEAT_COPIES = 3;
@@ -66,14 +72,33 @@ export interface PlazaSponsorMarqueeProps {
 export const PlazaSponsorMarquee = memo(function PlazaSponsorMarquee({
   afdianUrl,
   motionEnabled,
-  entries = RESOLVED_SPONSOR_ENTRIES,
+  entries: externalEntries,
 }: PlazaSponsorMarqueeProps) {
+  const [liveEntries, setLiveEntries] = useState<readonly ResolvedSponsorEntry[]>(() => {
+    if (externalEntries) return externalEntries;
+    return readCachedLiveSponsors() ?? RESOLVED_SPONSOR_ENTRIES;
+  });
+  const entries = externalEntries ?? liveEntries;
   const unitRef = useRef<HTMLDivElement>(null);
   const [unitWidth, setUnitWidth] = useState<number>(0);
   const [prefersReduced, setPrefersReduced] = useState<boolean>(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
+
+  useEffect(() => {
+    if (externalEntries) return undefined;
+    const controller = new AbortController();
+    void fetchLiveSponsors({ signal: controller.signal }).then(result => {
+      if (!result || controller.signal.aborted || result.entries.length === 0) return;
+      setLiveEntries(prev => (
+        getSponsorEntriesSignature(prev) === getSponsorEntriesSignature(result.entries)
+          ? prev
+          : result.entries
+      ));
+    });
+    return () => controller.abort();
+  }, [externalEntries]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;

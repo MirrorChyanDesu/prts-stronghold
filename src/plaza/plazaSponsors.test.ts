@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildSponsorWallEntries,
+  fetchLiveSponsors,
   formatSponsorAmount,
+  parseSponsorApiResponse,
   RESOLVED_SPONSOR_ENTRIES,
   resolveSponsorTier,
   SPONSOR_RECORDS,
@@ -68,4 +70,62 @@ test('buildSponsorWallEntries: 同名多次赞助自动累加金额并升级档�
   assert.equal(entries[0].isEarly, true);
   assert.equal(entries[1].name, '新人博士');
   assert.equal(entries[1].tier, 'spark');
+});
+
+test('buildSponsorWallEntries: 支持 manual 渠道与自定义 badge 文案', () => {
+  const entries = buildSponsorWallEntries([
+    { name: '特别支持博士', amount: 25, source: 'manual', badge: '服务器赞助' },
+    { name: '普通公益博士', amount: 12, source: 'manual' },
+  ]);
+  assert.equal(entries.length, 2);
+  assert.match(entries[0].tooltip, /服务器赞助/);
+  assert.match(entries[1].tooltip, /公益赞助/);
+});
+
+test('parseSponsorApiResponse & fetchLiveSponsors: 云端拉取成功、主域失败自动回退备域、空表静默返回 null', async () => {
+  const parsed = parseSponsorApiResponse({
+    ok: true,
+    updatedAt: '2026-12-11T04:00:00.000Z',
+    items: [
+      { name: '新赞助博士', amount: 50, source: 'afdian' },
+      { name: '无效零元', amount: 0, source: 'afdian' },
+      { name: '', amount: 10, source: 'early' },
+    ],
+  });
+  assert.equal(parsed.updatedAt, '2026-12-11T04:00:00.000Z');
+  assert.equal(parsed.records.length, 1);
+  assert.equal(parsed.records[0].name, '新赞助博士');
+
+  // 主域失败时自动回退备域
+  const visited: string[] = [];
+  const live = await fetchLiveSponsors({
+    timeoutMs: 1200,
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      visited.push(url);
+      if (visited.length === 1) {
+        return new Response('unavailable', { status: 503 });
+      }
+      return Response.json({
+        ok: true,
+        updatedAt: '2026-12-11T05:00:00.000Z',
+        items: [
+          { name: '新赞助博士', amount: 50, source: 'afdian' },
+          { name: '鱿鱼丝', amount: 20, source: 'early' },
+        ],
+      });
+    }) as typeof fetch,
+  });
+  assert.equal(visited.length, 2);
+  assert.ok(live);
+  assert.equal(live.entries.length, 2);
+  assert.equal(live.entries[0].name, '新赞助博士');
+  assert.equal(live.entries[0].tier, 'originium');
+
+  // 云端空表时静默返回 null，由本地静态基线兜底
+  const emptyRes = await fetchLiveSponsors({
+    baseUrl: 'https://api.prts325.top',
+    fetchImpl: (async () => Response.json({ ok: true, updatedAt: null, count: 0, items: [] })) as typeof fetch,
+  });
+  assert.equal(emptyRes, null);
 });
