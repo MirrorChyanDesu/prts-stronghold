@@ -11,6 +11,7 @@ on:
 
 jobs:
   mirrorchyan:
+    if: ${{ github.repository_owner == 'Tenkinoko-Hen' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
