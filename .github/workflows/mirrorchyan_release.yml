@@ -11,20 +11,11 @@ on:
 
 jobs:
   mirrorchyan:
-    if: ${{ github.repository_owner == 'Tenkinoko-Hen' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: win
-            arch: x64
-            filename: 'PRTS-Stronghold-Full-*-Win64.exe'
-            rid: prts-stronghold
-          - os: win
-            arch: ''
-            filename: 'PRTS-Stronghold-Lite-*-Win64.exe'
-            rid: prts-stronghold
           - os: android
             arch: ''
             filename: 'PRTS-Stronghold-[0-9]*-Android.apk'

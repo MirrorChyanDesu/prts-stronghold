@@ -11,12 +11,11 @@ on:
 
 jobs:
   mirrorchyan:
-    if: ${{ github.repository_owner == 'Tenkinoko-Hen' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        rid: [prts-stronghold, prts-stronghold-lite]
+        rid: [prts-stronghold-lite]
 
     steps:
       - id: uploading
