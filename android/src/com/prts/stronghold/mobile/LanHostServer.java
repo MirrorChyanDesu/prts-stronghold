@@ -244,7 +244,7 @@ final class LanHostServer {
                 }
                 if (code == 200 && stateRequest) {
                     synchronized (BattleCaptureState.class) {
-                        JSONObject capture = new JSONObject(BattleCaptureState.json());
+                        JSONObject capture = new JSONObject(BattleCaptureState.jsonForLivePoll());
                         boolean running = capture.optBoolean("running");
                         boolean hasMatch = capture.optInt("matchSerial") > 0 || capture.optBoolean("bansConfirmed") || capture.optInt("round") > 0;
                         body.put("status", capture.optString("status", "idle"))

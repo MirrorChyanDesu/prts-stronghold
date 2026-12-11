@@ -261,7 +261,8 @@ final class GuideWebView {
         private final Context context;
         private final Handler main = new Handler(Looper.getMainLooper());
         CaptureBridge(Context context) { this.context = context; }
-        @JavascriptInterface public String getState() { return BattleCaptureState.json(); }
+        @JavascriptInterface public String getState() { return BattleCaptureState.jsonForLivePoll(); }
+        @JavascriptInterface public String getPrepTrace(int matchSerial) { return BattleCaptureState.prepTraceJson(matchSerial); }
         @JavascriptInterface public boolean isRunning() { return BattleCaptureState.isRunning(); }
         @JavascriptInterface public void start() { requestCapture(false); }
         @JavascriptInterface public boolean startForce() { return requestCapture(true); }

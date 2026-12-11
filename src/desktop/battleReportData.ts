@@ -309,6 +309,23 @@ export interface BroadcastMilestone {
   args: string[];
 }
 
+export interface PrepTraceFrame {
+  s: number;
+  r: number;
+  t: number;
+  lv: number;
+  c: number;
+  fr: number;
+  rq: number;
+  gt: number;
+  sr: number;
+  sk?: [number, number, number, number, number];
+  sh: Array<[number, number, number, number]>;
+  p: Array<[number, number, number, number, number, number[]]>;
+  eq: Array<[number, number]>;
+  bd?: Array<[number, number, number]>;
+}
+
 export interface BattleReport {
   match: number | null;
   current: number | null;
@@ -324,6 +341,7 @@ export interface BattleReport {
   boss: string;
   hiddenBoss: string;
   bossRounds: number[];
+  bannedBonds?: string[];
   bannedCovenants: string[];
   bannedOperators: string[];
   bannedCharIds: string[];
@@ -338,6 +356,9 @@ export interface BattleReport {
   prepForceEndTs?: number | null;
   prepPace?: BattlePrepPace | null;
   prepReminders?: BattlePrepReminders | null;
+  prepTrace?: PrepTraceFrame[];
+  prepTraceTruncated?: boolean;
+  autopilot?: boolean;
   broadcastMilestones?: BroadcastMilestone[];
   bondStackCurves: BondStackCurve[];
   seatBondStacks?: Partial<Record<ReportSeat, BondStackCurve[]>>;
@@ -609,6 +630,98 @@ function readBroadcastMilestones(value: unknown): BroadcastMilestone[] {
   return out;
 }
 
+export const MAX_PREP_TRACE_FRAMES = 800;
+
+export function readPrepTraceFrames(value: unknown, maxFrames = MAX_PREP_TRACE_FRAMES): PrepTraceFrame[] {
+  const out: PrepTraceFrame[] = [];
+  const cap = Math.max(1, Math.min(MAX_PREP_TRACE_FRAMES, Math.trunc(maxFrames)));
+  for (const item of array(value)) {
+    if (out.length >= cap) break;
+    const row = object(item);
+    if (!row) continue;
+    const s = finiteInt(row.s);
+    const r = finiteInt(row.r);
+    const t = finiteInt(row.t);
+    const lv = finiteInt(row.lv);
+    const c = finiteInt(row.c);
+    const fr = finiteInt(row.fr);
+    const rq = finiteInt(row.rq);
+    const gt = finiteInt(row.gt);
+    const sr = finiteInt(row.sr);
+    if (
+      s === null || s < 1 || s > MAX_PREP_TRACE_FRAMES
+      || r === null || r < 1 || r > 15
+      || t === null || t < 0
+      || lv === null || lv < 0 || lv > 6
+      || c === null || c < -1
+      || fr === null || fr < 0
+      || rq === null || rq < 0
+      || gt === null || gt < 0
+      || sr === null || sr < 0
+    ) {
+      continue;
+    }
+    let sk: [number, number, number, number, number] | undefined;
+    if (Array.isArray(row.sk) && row.sk.length === 5) {
+      const a0 = finiteInt(row.sk[0]);
+      const a1 = finiteInt(row.sk[1]);
+      const a2 = finiteInt(row.sk[2]);
+      const a3 = finiteInt(row.sk[3]);
+      const a4 = finiteInt(row.sk[4]);
+      if (a0 !== null && a1 !== null && a2 !== null && a3 !== null && a4 !== null) {
+        sk = [a0 ? 1 : 0, a1, a2, a3, a4];
+      }
+    }
+    const sh: Array<[number, number, number, number]> = [];
+    for (const entry of array(row.sh)) {
+      if (!Array.isArray(entry) || entry.length < 4) continue;
+      const e0 = finiteInt(entry[0]);
+      const e1 = finiteInt(entry[1]);
+      const e2 = finiteInt(entry[2]);
+      const e3 = finiteInt(entry[3]);
+      if (e0 !== null && e1 !== null && e2 !== null && e3 !== null) {
+        sh.push([e0, e1, e2, e3 ? 1 : 0]);
+      }
+    }
+    const p: Array<[number, number, number, number, number, number[]]> = [];
+    for (const entry of array(row.p)) {
+      if (!Array.isArray(entry) || entry.length < 6) continue;
+      const p0 = finiteInt(entry[0]);
+      const p1 = finiteInt(entry[1]);
+      const p2 = finiteInt(entry[2]);
+      const p3 = finiteInt(entry[3]);
+      const p4 = finiteInt(entry[4]);
+      if (p0 === null || p1 === null || p2 === null || p3 === null || p4 === null || !Array.isArray(entry[5])) continue;
+      const eqIds: number[] = [];
+      for (const rawEq of entry[5]) {
+        const eqId = finiteInt(rawEq);
+        if (eqId !== null) eqIds.push(eqId);
+      }
+      p.push([p0, p1, p2, p3, p4, eqIds]);
+    }
+    const eq: Array<[number, number]> = [];
+    for (const entry of array(row.eq)) {
+      if (!Array.isArray(entry) || entry.length < 2) continue;
+      const q0 = finiteInt(entry[0]);
+      const q1 = finiteInt(entry[1]);
+      if (q0 !== null && q1 !== null) eq.push([q0, q1]);
+    }
+    const bd: Array<[number, number, number]> = [];
+    for (const entry of array(row.bd)) {
+      if (!Array.isArray(entry) || entry.length < 3) continue;
+      const b0 = finiteInt(entry[0]);
+      const b1 = finiteInt(entry[1]);
+      const b2 = finiteInt(entry[2]);
+      if (b0 !== null && b1 !== null && b2 !== null) bd.push([b0, b1, b2]);
+    }
+    const frame: PrepTraceFrame = { s, r, t, lv, c, fr, rq, gt, sr, sh, p, eq };
+    if (sk) frame.sk = sk;
+    if (bd.length > 0) frame.bd = bd;
+    out.push(frame);
+  }
+  return out;
+}
+
 export interface ReadBattleReportOptions {
   assumeCurrentSeason?: boolean;
   seenAt?: number;
@@ -814,6 +927,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
       waveConfirmed: array(waveReport?.confirmed_players).flatMap(value => seat(value) ?? []), rows: lines,
     });
   }
+  const bannedBonds = [...new Set(array(config?.banned_bonds).map(v => text(v).trim()).filter(Boolean))];
   const bannedCovenants = mapBannedBondsToCovenants(config?.banned_bonds);
   const self = seat(capture?.self);
   const { bannedOperators, bannedCharIds } = extractRawBannedOperators(root, self);
@@ -937,6 +1051,9 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
   const prepPace = readPrepPace(root.prep_pace ?? root.prepPace);
   const rawCurrentRound = round(capture?.round);
   const prepReminders = readPrepReminders(root.prep_reminders ?? root.prepReminders, self, rawCurrentRound);
+  const prepTrace = readPrepTraceFrames(root.prep_trace ?? root.prepTrace);
+  const prepTraceTruncated = root.prep_trace_truncated === true || root.prepTraceTruncated === true;
+  const autopilot = root.autopilot === true || capture?.autopilot === true;
   const broadcastMilestones = readBroadcastMilestones(root.broadcast_milestones ?? root.broadcastMilestones);
   const fallbackStackSeat: ReportSeat = (self !== null ? seat(self) : null) as ReportSeat || 1;
   const bondStackCurves = readBondStackCurves(root.bond_stack_curves ?? root.bondStackCurves, fallbackStackSeat);
@@ -978,6 +1095,7 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     ...(catalogVersion ? { catalogVersion } : {}),
     boss: text(config?.boss_id), hiddenBoss: text(config?.hidden_boss_id),
     bossRounds,
+    ...(bannedBonds.length ? { bannedBonds } : {}),
     bannedCovenants, bannedOperators, bannedCharIds, defeatedBossRounds,
     names: Object.fromEntries(REPORT_SEATS.map(id => [id, text(players[id]).trim()])),
     hp: numberTable(root.hp), eliminated: numberTable(root.eliminated),
@@ -988,6 +1106,9 @@ export function readBattleReport(input: unknown, options?: ReadBattleReportOptio
     ...(prepForceEndTs !== undefined ? { prepForceEndTs } : {}),
     ...(prepPace ? { prepPace } : {}),
     ...(prepReminders ? { prepReminders } : {}),
+    ...(prepTrace.length ? { prepTrace } : {}),
+    ...(prepTraceTruncated ? { prepTraceTruncated: true } : {}),
+    ...(autopilot ? { autopilot: true } : {}),
     ...(broadcastMilestones.length ? { broadcastMilestones } : {}),
     bondStackCurves,
     ...(seatBondStacks ? { seatBondStacks } : {}),

@@ -3,6 +3,14 @@
 
 import { useEffect, useRef } from 'react';
 import type { MobileCaptureState } from '../mobile/MobileCapturePanel';
+import {
+  flushAiTraceQueue,
+  isAiTraceEnabled,
+  parseMobilePrepTraceBridgeJson,
+  processDesktopAiTraceRecord,
+  processMobileAiTraceCapture,
+  scheduleIdleAiTraceWork,
+} from './aiTraceReporter';
 import { recordStorageId, type ReportRecord, type ReportRecords } from './battleReports';
 import {
   buildAnonymousMetaPayloadFromMobileCapture,
@@ -40,6 +48,7 @@ export function useMetaTelemetryReporter({
 }): void {
   const liveSeenThisSessionRef = useRef<Set<string>>(new Set());
   const inFlightKeysRef = useRef<Set<string>>(new Set());
+  const aiTraceAttemptedKeysRef = useRef<Set<string>>(new Set());
   const terminalTimerRef = useRef<{ key: string; timer: number } | null>(null);
   const latestLiveRef = useRef<ReportRecord | undefined>(records.live);
   latestLiveRef.current = records.live;
@@ -58,7 +67,14 @@ export function useMetaTelemetryReporter({
     if (disabled || !isMetaTelemetryEnabled()) return;
     if (entry.key.startsWith('demo:')) return;
     const key = recordStorageId(entry);
-    if (!key || inFlightKeysRef.current.has(key) || hasMetaMatchSubmitted(key)) return;
+    if (!key) return;
+    if (isAiTraceEnabled() && (entry.report.prepTrace?.length ?? 0) >= 3 && !aiTraceAttemptedKeysRef.current.has(key)) {
+      aiTraceAttemptedKeysRef.current.add(key);
+      scheduleIdleAiTraceWork(() => {
+        void processDesktopAiTraceRecord(entry).catch(() => {});
+      });
+    }
+    if (inFlightKeysRef.current.has(key) || hasMetaMatchSubmitted(key)) return;
     inFlightKeysRef.current.add(key);
     void buildAnonymousMetaPayloadFromRecord(entry)
       .then(payload => {
@@ -111,6 +127,23 @@ export function useMetaTelemetryReporter({
       dispatchRecord(item);
     }
   }, [disabled, records.history]);
+
+  // 2b. On startup, lazily flush any due locally queued anonymized AI traces on idle (zero UI jank)
+  useEffect(() => {
+    if (disabled || !isAiTraceEnabled()) return;
+    const controller = new AbortController();
+    let cancelIdle: (() => void) | null = null;
+    const timer = window.setTimeout(() => {
+      cancelIdle = scheduleIdleAiTraceWork(() => {
+        void flushAiTraceQueue({ reason: 'startup', signal: controller.signal }).catch(() => {});
+      });
+    }, computeStartupBackfillDelayMs() + 1200);
+    return () => {
+      window.clearTimeout(timer);
+      cancelIdle?.();
+      controller.abort();
+    };
+  }, [disabled]);
 
   // 3. Startup / directory-reload local history backfill (recent 7d, active sequence, paced & capped)
   useEffect(() => {
@@ -215,16 +248,24 @@ export function useMobileMetaTelemetryReporter(
 ): void {
   const prevMatchRef = useRef<{ serial: number; startedAt: number; cap: MobileCaptureState } | null>(null);
   const inFlightKeysRef = useRef<Set<string>>(new Set());
+  const aiTraceAttemptedKeysRef = useRef<Set<string>>(new Set());
 
-  // 1. On startup, flush any locally persisted anonymous pending matches from previous offline/throttled sessions
+  // 1. On startup, flush any locally persisted anonymous pending matches & due AI trace batches on idle
   useEffect(() => {
     if (disabled || !isMetaTelemetryEnabled()) return;
     const controller = new AbortController();
+    let cancelIdle: (() => void) | null = null;
     const timer = window.setTimeout(() => {
       void flushPendingMobileMetaQueue({ signal: controller.signal }).catch(() => {});
+      if (isAiTraceEnabled()) {
+        cancelIdle = scheduleIdleAiTraceWork(() => {
+          void flushAiTraceQueue({ reason: 'startup', signal: controller.signal }).catch(() => {});
+        });
+      }
     }, computeStartupBackfillDelayMs());
     return () => {
       window.clearTimeout(timer);
+      cancelIdle?.();
       controller.abort();
     };
   }, [disabled]);
@@ -237,6 +278,27 @@ export function useMobileMetaTelemetryReporter(
 
     const trySubmit = (targetCap: MobileCaptureState, startedAt: number) => {
       const key = `mobile:${targetCap.matchSerial}:${Math.trunc(startedAt / 60_000)}`;
+      if (isAiTraceEnabled() && !aiTraceAttemptedKeysRef.current.has(key)) {
+        const hasNativeTrace = (targetCap.prep_trace_count ?? 0) >= 3 || (targetCap.prep_trace?.length ?? 0) >= 3;
+        if (hasNativeTrace || typeof window.PRTSCapture?.getPrepTrace === 'function') {
+          aiTraceAttemptedKeysRef.current.add(key);
+          const bridgeRaw = typeof window.PRTSCapture?.getPrepTrace === 'function'
+            ? (() => {
+              try {
+                return window.PRTSCapture.getPrepTrace!(targetCap.matchSerial);
+              } catch {
+                return '';
+              }
+            })()
+            : '';
+          const bridgePayload = parseMobilePrepTraceBridgeJson(bridgeRaw);
+          if ((bridgePayload?.prep_trace?.length ?? 0) >= 3 || (targetCap.prep_trace?.length ?? 0) >= 3) {
+            scheduleIdleAiTraceWork(() => {
+              void processMobileAiTraceCapture(targetCap, startedAt, bridgePayload).catch(() => {});
+            });
+          }
+        }
+      }
       if (inFlightKeysRef.current.has(key) || hasMetaMatchSubmitted(key)) return;
       inFlightKeysRef.current.add(key);
       void buildAnonymousMetaPayloadFromMobileCapture(targetCap, startedAt)

@@ -793,6 +793,24 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
     prepReminders = previous.prepReminders;
     changed = true;
   }
+  let bannedBonds = incoming.bannedBonds;
+  if ((!bannedBonds || bannedBonds.length === 0) && previous.bannedBonds?.length) {
+    bannedBonds = previous.bannedBonds;
+    changed = true;
+  }
+  let prepTrace = incoming.prepTrace;
+  if ((previous.prepTrace?.length ?? 0) > (prepTrace?.length ?? 0)) {
+    prepTrace = previous.prepTrace;
+    changed = true;
+  }
+  const prepTraceTruncated = Boolean(incoming.prepTraceTruncated || previous.prepTraceTruncated);
+  if (prepTraceTruncated !== Boolean(incoming.prepTraceTruncated)) {
+    changed = true;
+  }
+  const autopilot = Boolean(incoming.autopilot || previous.autopilot);
+  if (autopilot !== Boolean(incoming.autopilot)) {
+    changed = true;
+  }
   let bondStackCurves = incoming.bondStackCurves ?? [];
   if (bondStackCurves.length === 0 && (previous.bondStackCurves?.length ?? 0) > 0) {
     bondStackCurves = previous.bondStackCurves;
@@ -835,9 +853,13 @@ function mergeSameMatch(previous: BattleReport, incoming: BattleReport): BattleR
     ...(prepForceEndTs !== undefined ? { prepForceEndTs } : {}),
     ...(prepPace ? { prepPace } : {}),
     ...(prepReminders !== undefined ? { prepReminders } : {}),
+    ...(prepTrace?.length ? { prepTrace } : {}),
+    ...(prepTraceTruncated ? { prepTraceTruncated: true } : {}),
+    ...(autopilot ? { autopilot: true } : {}),
     bondStackCurves,
     ...(seatBondStacks ? { seatBondStacks } : {}),
     bossRounds,
+    ...(bannedBonds?.length ? { bannedBonds } : {}),
     bannedCovenants,
     bannedOperators,
     bannedCharIds,

@@ -35,6 +35,7 @@ import { CareerArchiveView } from '../desktop/CareerArchiveView';
 import { extractCareerEntryFromMobileCapture } from '../desktop/careerLedger';
 import { useCareerLedger } from '../desktop/useCareerLedger';
 import { useMobileMetaTelemetryReporter } from '../desktop/useMetaTelemetryReporter';
+import { TelemetryPrivacyToggle } from '../shared/TelemetryPrivacyToggle';
 import { computeMobilePrepReadyState } from '../desktop/hudTelemetryViewModel';
 import {
   buildLanJournalImportPayload,
@@ -832,6 +833,7 @@ export default function TelemetryMobileApp() {
                   })}
                 </div>
               </div>
+              <TelemetryPrivacyToggle variant="mobile" />
               <div className="m-sysmenu-list">
                 <button type="button" className="m-sysmenu-item" onClick={() => { setSysMenuOpen(false); setTicketModalOpen(true); }}>
                   <MessageSquarePlus size={14} />

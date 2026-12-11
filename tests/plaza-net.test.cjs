@@ -49,6 +49,22 @@ function makeMockHttps(handler) {
   };
 }
 
+test('gzip trace bytes and trace headers reach the HTTPS request', async () => {
+  const body = new Uint8Array(zlib.gzipSync('{"v":1}\n'));
+  const headers = { 'content-encoding': 'gzip', 'x-prts-trace-schema': '1',
+    'x-prts-trace-count': '1', 'x-prts-catalog': 'seq1' };
+  const res = await performDirectPlazaRequest({
+    url: 'https://api.prts325.top/v1/ai-traces/submit', method: 'POST', body,
+    headers: { ...headers, Cookie: 'drop' },
+  }, { httpsModule: makeMockHttps((_url, options, bytes) => {
+    assert.deepEqual(bytes, Buffer.from(body));
+    for (const [key, value] of Object.entries(headers)) assert.equal(options.headers[key], value);
+    assert.equal(options.headers.cookie, undefined);
+    return { status: 202 };
+  }) });
+  assert.equal(res.status, 202);
+});
+
 test('plaza-net allowlist rejects non-https, userinfo, and unknown hosts', () => {
   assert.equal(isAllowedHttpsUrl('https://api.prts325.top/v1/comps/sync', ALLOWED_PLAZA_API_HOSTS), true);
   assert.equal(isAllowedHttpsUrl('https://api.arknightsprts.ggff.net/v1/auth/login', ALLOWED_PLAZA_API_HOSTS), true);

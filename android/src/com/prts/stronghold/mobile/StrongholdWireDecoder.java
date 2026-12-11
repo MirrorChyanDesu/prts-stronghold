@@ -138,7 +138,14 @@ final class StrongholdWireDecoder {
         "maniShip", "emptyShip", "soloShip", "suntShip", "docShip", "arcaneShip"
     };
 
+    static int bondIdent(String bondId) {
+        for (int i = 1; i < BOND_IDENT_TO_ID.length; i++)
+            if (BOND_IDENT_TO_ID[i].equals(bondId)) return i;
+        return 0;
+    }
+
     static final class WireBond {
+        final int bondIdent;
         final String bondId;
         final int baseStacks;
         final int tempStacks;
@@ -150,6 +157,7 @@ final class StrongholdWireDecoder {
         }
         WireBond(String bondId, int baseStacks, int tempStacks, int stacks, int opCount, boolean active) {
             this.bondId = bondId;
+            this.bondIdent = bondIdent(bondId);
             this.baseStacks = Math.max(0, baseStacks);
             this.tempStacks = Math.max(0, tempStacks);
             this.stacks = Math.min(999, Math.max(0, stacks));
@@ -274,6 +282,12 @@ final class StrongholdWireDecoder {
         final Map<Integer, Map<Integer, Integer>> pieceIds = new HashMap<>();
         final Map<Integer, Map<Integer, List<Integer>>> pieceEquipsBySeat = new HashMap<>();
         final Map<Integer, Map<Integer, Integer>> equipInstToIdentBySeat = new HashMap<>();
+        final Map<Integer, Map<Integer, Integer>> trapsBySeat = new HashMap<>();
+        final Map<Integer, List<int[]>> shopGoodsBySeat = new HashMap<>();
+        final Map<Integer, Integer> refreshSeqBySeat = new HashMap<>();
+        final Map<Integer, Integer> goodsTypeBySeat = new HashMap<>();
+        final Map<Integer, Integer> specialRefreshBySeat = new HashMap<>();
+        final Map<Integer, List<String>> rawShopBondsBySeat = new HashMap<>();
         final Map<Integer, String> skillIdBySeat = new HashMap<>();
         final List<String> rawBonds = new ArrayList<>();
         final Map<Integer, Integer> selfKillAttackers = new HashMap<>();
@@ -913,11 +927,12 @@ final class StrongholdWireDecoder {
 
     private static void parsePreparationBodyAfterLevel(Reader r, int seat, int round, Event ev) throws WireException {
         int coin = r.u8();
-        r.skip(3);
-        int free = r.u8();
-        r.skip(1);
-        r.skipFixedList(5); // goods
-        r.skip(1); // sequence
+        r.skip(2);
+        int goodsType = r.u8(), free = r.u8(), special = r.u8();
+        List<int[]> goods = new ArrayList<>();
+        for (int i = r.count(); i > 0; i--)
+            goods.add(new int[] { r.u8(), r.u8(), r.u16(), r.u8() == 0 ? 0 : 1 });
+        int refreshSeq = r.u8();
         // pieces: inst(i32) + ints(attached equip inst_ids) + chessIdent(u16) + 3 bytes
         int pCnt = r.count();
         List<Integer> pieceOrder = pCnt > 0 ? new ArrayList<Integer>(pCnt) : Collections.<Integer>emptyList();
@@ -946,12 +961,14 @@ final class StrongholdWireDecoder {
             equips.add(ident);
             equipIdentByInst.put(inst, ident);
         }
+        Map<Integer, Integer> traps = new HashMap<>();
         int trCnt = r.count();
         for (int i = 0; i < trCnt; i++) {
             int inst = r.i32();
             int ident = r.u16();
             equips.add(ident);
             equipIdentByInst.put(inst, ident);
+            traps.put(inst, ident);
         }
         // positions: inst(i32) + position(i32) + b0(u8) + b1(u8)
         int posCnt = r.count();
@@ -975,6 +992,11 @@ final class StrongholdWireDecoder {
             ev.pieceIds.put(seat, pieceByInst != null ? pieceByInst : Collections.<Integer, Integer>emptyMap());
             ev.pieceEquipsBySeat.put(seat, pieceEquipsByInst != null ? pieceEquipsByInst : Collections.<Integer, List<Integer>>emptyMap());
             ev.equipInstToIdentBySeat.put(seat, equipIdentByInst);
+            ev.trapsBySeat.put(seat, traps);
+            ev.shopGoodsBySeat.put(seat, goods);
+            ev.refreshSeqBySeat.put(seat, refreshSeq);
+            ev.goodsTypeBySeat.put(seat, goodsType);
+            ev.specialRefreshBySeat.put(seat, special);
             List<SeatPiece> deployedPieces = new ArrayList<>();
             List<SeatPiece> benchPieces = new ArrayList<>();
             for (int i = 0; i < pieceOrder.size(); i++) {
@@ -1007,7 +1029,9 @@ final class StrongholdWireDecoder {
             ev.benchPiecesBySeat.put(seat, benchPieces);
         }
         // 7-byte server bond records: b0=active, b1..b2(>H)=baseStacks, b3..b4(>H)=tempStacks, b5=identifier(1..26), b6=opCount
-        storeBonds(ev, seat, round, readWireBonds(r));
+        List<String> rawShopBonds = new ArrayList<>();
+        storeBonds(ev, seat, round, readWireBonds(r, rawShopBonds));
+        ev.rawShopBondsBySeat.put(seat, rawShopBonds);
         // _PREPARATION_BEFORE_ENEMIES[-2:] = (('list', (('list', _SP_PREPARE_SLOT), 'str')), 1)
         int outer = r.count();
         for (int i = 0; i < outer; i++) {
@@ -1067,7 +1091,11 @@ final class StrongholdWireDecoder {
             boolean active = activeFlag != 0;
             int stacks = base + temp;
             int id = r.u8(), ops = r.u8();
-            if (raw != null) raw.add(String.format(java.util.Locale.ROOT, "%02x%04x%04x%02x%02x", activeFlag, base, temp, id, ops));
+            if (raw != null) {
+                long bits = ((long) activeFlag << 48) | ((long) base << 32) | ((long) temp << 16) | (id << 8) | ops;
+                // 保留前导零，固定输出 7 字节原始记录。
+                raw.add(Long.toHexString((1L << 56) | bits).substring(1));
+            }
             if (id >= 1 && id < BOND_IDENT_TO_ID.length && (active || stacks > 0 || ops > 0))
                 bonds.add(new WireBond(BOND_IDENT_TO_ID[id], base, temp, Math.min(999, stacks), ops, active));
         }

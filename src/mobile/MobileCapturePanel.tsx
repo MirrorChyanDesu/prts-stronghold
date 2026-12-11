@@ -192,13 +192,26 @@ export interface MobileCaptureState {
   bossHp: number;
   bossTotalDamage: number;
   bansConfirmed: boolean;
+  banned_bonds?: string[];
   bannedCovenants: string[];
   bannedOperators?: string[];
+  mode_id?: string;
+  stage_id?: string;
+  boss_id?: string;
+  hidden_boss_id?: string;
+  defeatedBossRounds?: number[];
+  bossRounds?: number[];
+  lineups?: Record<string, unknown>;
+  round_lineups?: Record<string, unknown>;
   player_game_states?: Record<string, number>;
   player_conn_states?: Record<string, number>;
   prep_force_end_ts?: number | null;
   prep_pace?: Record<string, unknown> | null;
   prep_reminders?: Record<string, unknown> | null;
+  prep_trace?: unknown[];
+  prep_trace_count?: number;
+  prep_trace_truncated?: boolean;
+  autopilot?: boolean;
   bond_stack_curves?: unknown[];
   forecastRound: number;
   forecastEnemies: MobileCaptureEnemy[];
@@ -219,6 +232,7 @@ declare global {
   interface Window {
     PRTSCapture?: {
       getState(): string;
+      getPrepTrace?(matchSerial: number): string;
       isRunning(): boolean;
       start(): void;
       startForce?(): boolean;
@@ -235,6 +249,9 @@ function buildCaptureBusinessSignature(state: MobileCaptureState): string {
     packets: 0,
     messages: 0,
     updatedAt: 0,
+    prep_trace: undefined,
+    prep_trace_count: 0,
+    prep_trace_truncated: false,
   });
 }
 

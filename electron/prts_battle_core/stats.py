@@ -22,6 +22,7 @@ from .operator_catalog import (
 )
 from .wave_power import EnemyInstance, _enemy, _power, player_for_escapes, resolve_enemy_id, wave_report
 from .wire import EscapedEnemy, SpawnGroup, SpawnPreview
+PREP_TRACE_MAX_FRAMES = 800
 BOSS_ROUNDS = (14, 15)
 MAX_UPLINK_HIT_DAMAGE = 20_000_000
 HelpKill = tuple[int, bool, int] | tuple[int, bool, int, int] | tuple[int, bool, int, int, str]
@@ -314,6 +315,13 @@ class MatchStats:
         self.squads: dict[int, list[dict]] = {}
         self.banned_units: dict[int, list[dict]] = {}
         self.seat_loadouts: dict[int, dict] = {}
+        self.prep_trace = []
+        self.prep_trace_truncated = False
+        self._prep_trace_first_ts = None
+        self._prep_trace_last_t = 0
+        self._prep_trace_last_sig = None
+        self._prep_trace_first_sig = None
+        self._prep_trace_seat = None
         self.seat_piece_history: dict[int, dict[int, int]] = {}
         self.self_battle_peaks: dict[int, dict[int, tuple[int, int]]] = {}
         self.loadout_revision: int = 0
@@ -549,6 +557,82 @@ class MatchStats:
             for seat, items in banned_units.items():
                 if seat in range(1, 5) and items:
                     self.banned_units[seat] = [dict(item) for item in items]
+
+    def record_prep_trace(self, seat: int, timestamp: float | None = None, round_hint: int | None = None) -> bool:
+        board = self.seat_loadouts.get(seat)
+        if seat not in range(1, 5) or not board or self._prep_trace_seat not in (None, seat):
+            return False
+        if len(self.prep_trace) >= PREP_TRACE_MAX_FRAMES:
+            self.prep_trace_truncated = True
+            return False
+        number = round_hint or board.get('round') or self.current_round
+        if not 1 <= number <= 15 or board.get('round', number) > number:
+            return False
+        reminder = self.reminders.get(seat, {})
+        equips, traps = board.get('equips', {}), board.get('traps', {})
+        positions, meta = board.get('positions', {}), board.get('pos_meta', {})
+        raw_bonds = []
+        for item in board.get('raw_bonds', ()):
+            try:
+                raw = bytes.fromhex(item)
+            except ValueError:
+                continue
+            if len(raw) == 7:
+                raw_bonds.append(raw)
+        frame = dict(r=number, lv=board.get('shop_level', 0), c=reminder.get('coin', -1),
+                     fr=reminder.get('free_refresh_cnt', 0), rq=board.get('refresh_seq', 0),
+                     gt=board.get('goods_type', 0), sr=board.get('special_refresh', 0))
+        skill = reminder.get('skill_status')
+        if skill:
+            frame['sk'] = [int(bool(skill.get('is_active'))), *[skill.get(key, 0) for key in
+                           ('cost', 'used_count', 'limited_count', 'available_round')]]
+        frame['sh'] = sorted([g['slot'], g['price'], g['chess_id'], int(bool(g['frozen']))]
+                             for g in board.get('shop', ()))
+        frame['p'] = [[inst, ident, positions.get(inst, -1), *meta.get(inst, (0, 0)),
+                       list(board.get('piece_equips', {}).get(inst, ()))]
+                      for inst, ident in sorted(board.get('pieces', {}).items())]
+        frame['eq'] = sorted([inst, ident] for items in (equips, traps) for inst, ident in items.items())
+        bonds = sorted([raw[5], int.from_bytes(raw[1:3], 'big'), int.from_bytes(raw[3:5], 'big')]
+                       for raw in raw_bonds if any(raw[:5]))
+        if bonds:
+            frame['bd'] = bonds
+        signature = (frame, sorted(traps.items()), sorted(raw_bonds), sorted(positions.items()),
+                     sorted(meta.items()), sorted((skill or {}).items()))
+        if signature == self._prep_trace_last_sig:
+            return False
+        now = monotonic() if timestamp is None else timestamp
+        if self._prep_trace_first_ts is None:
+            self._prep_trace_first_ts = now
+            self._prep_trace_seat = seat
+            self._prep_trace_first_sig = signature
+        self._prep_trace_last_t = max(self._prep_trace_last_t, round((now - self._prep_trace_first_ts) * 1000))
+        self.prep_trace.append(dict(frame, s=len(self.prep_trace) + 1, t=self._prep_trace_last_t))
+        self._prep_trace_last_sig = signature
+        return True
+
+    def merge_prep_trace(self, observed, max_round=15, self_seat=None):
+        if (self_seat is not None and observed._prep_trace_seat != self_seat
+                or self._prep_trace_seat not in (None, observed._prep_trace_seat)):
+            return
+        frames = [frame for frame in observed.prep_trace if frame['r'] <= max_round]
+        if not frames:
+            return
+        if self._prep_trace_first_ts is None:
+            self._prep_trace_first_ts = observed._prep_trace_first_ts + frames[0]['t'] / 1000
+            self._prep_trace_seat = observed._prep_trace_seat
+            self._prep_trace_first_sig = observed._prep_trace_first_sig
+        offset = round((observed._prep_trace_first_ts - self._prep_trace_first_ts) * 1000)
+        for frame in frames:
+            if frame is observed.prep_trace[0] and observed._prep_trace_first_sig == self._prep_trace_last_sig:
+                continue
+            if len(self.prep_trace) >= PREP_TRACE_MAX_FRAMES:
+                self.prep_trace_truncated = True
+                break
+            self._prep_trace_last_t = max(self._prep_trace_last_t, offset + frame['t'])
+            self.prep_trace.append(dict(frame, s=len(self.prep_trace) + 1, t=self._prep_trace_last_t))
+        self.prep_trace_truncated |= observed.prep_trace_truncated
+        if frames[-1] is observed.prep_trace[-1]:
+            self._prep_trace_last_sig = observed._prep_trace_last_sig
 
     def set_shops(self, shops: Iterable[Mapping]) -> None:
         for shop in shops or ():
@@ -838,7 +922,7 @@ class MatchStats:
         """Record an observed round even if its sender's seat is still unknown."""
         self.rounds.setdefault(round_number, RoundStats())
 
-    def merge_reconnect(self, observed: 'MatchStats') -> None:
+    def merge_reconnect(self, observed: 'MatchStats', self_seat=None) -> None:
         """同一局的新连接可能先收到结算，随后才收到能确认对局身份的场景。"""
         for row in observed.broadcast_milestones:
             self.record_broadcast_milestone(row['seat'], row['code'], row['round'], tuple(row['args']))
@@ -871,6 +955,7 @@ class MatchStats:
                 cur = target_peaks.get(inst_id)
                 if cur is None or atk > cur[0] or (atk == cur[0] and spd > cur[1]):
                     target_peaks[inst_id] = (atk, spd)
+        self.merge_prep_trace(observed, self_seat=self_seat)
         for seat, loadout in observed.seat_loadouts.items():
             current = self.seat_loadouts.get(seat)
             if current is None or loadout.get("round", 0) >= current.get("round", 0):
@@ -1782,7 +1867,7 @@ class MatchStats:
                 round_lineups[str(round_number)] = per_seat
         return round_lineups
 
-    def snapshot(self, self_seat: int | None = None) -> dict:
+    def snapshot(self, self_seat: int | None = None, include_prep_trace=True) -> dict:
         players = dict(sorted(self.players.items()))
         rounds = {}
         for round_number, data in sorted(self.rounds.items()):
@@ -2246,6 +2331,8 @@ class MatchStats:
         round_lineups = self._build_round_lineups()
         stacks = self.stack_snapshot()
         return {
+            **({"prep_trace": list(self.prep_trace)} if include_prep_trace and self.prep_trace else {}),
+            **({"prep_trace_truncated": True} if self.prep_trace_truncated else {}),
             "player_game_states": {str(s): v for s, v in self.player_game_states.items()},
             "player_conn_states": {str(s): v for s, v in self.player_conn_states.items()},
             "prep_force_end_ts": self.prep_force_end_ts,

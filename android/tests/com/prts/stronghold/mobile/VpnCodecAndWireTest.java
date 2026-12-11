@@ -151,6 +151,56 @@ public final class VpnCodecAndWireTest {
         return wrapFrame(300, baos.toByteArray());
     }
 
+    private static void testPrepTrace(byte[] packet) throws Exception {
+        BattleCaptureState.resetMatch();
+        StrongholdWireDecoder decoder = new StrongholdWireDecoder();
+        StrongholdWireDecoder.Event shop = decoder.feed(StrongholdWireDecoder.DIR_DOWN, packet, 0, packet.length).get(0);
+        StrongholdWireDecoder.Event phase = new StrongholdWireDecoder.Event("phase");
+        phase.stageSeed = 100;
+        phase.round = 4;
+        phase.selfUid = 2;
+        phase.phase = "special_prep";
+        BattleCaptureState.accept(phase, 9000, 10);
+        BattleCaptureState.accept(shop, 9001, 15);
+        BattleCaptureState.accept(shop, 100, 50);
+        org.json.JSONObject live = new org.json.JSONObject(BattleCaptureState.jsonForLivePoll());
+        int serial = live.getInt("matchSerial");
+        check(live.getInt("prep_trace_count") == 1 && !live.has("prep_trace"), "live poll skips trace and heartbeat dedups");
+        org.json.JSONObject first = new org.json.JSONObject(BattleCaptureState.prepTraceJson(serial)).getJSONArray("prep_trace").getJSONObject(0);
+        check(first.getInt("t") == 0 && first.getInt("s") == 1 && first.getInt("r") == 4, "relative origin");
+        check(first.getInt("c") == 12 && first.getInt("fr") == 1 && first.getInt("gt") == 3
+            && first.getInt("sr") == 2 && first.getInt("rq") == 1 && first.getInt("lv") == 4, "wire shop fields");
+        check("[[0,3,1042,0],[1,2,102,1]]".equals(first.getJSONArray("sh").toString())
+            && "[[101,2005,65537,1,0,[301]]]".equals(first.getJSONArray("p").toString())
+            && "[[300,4000],[305,4012]]".equals(first.getJSONArray("eq").toString())
+            && "[[6,12,2]]".equals(first.getJSONArray("bd").toString())
+            && "[0,0,0,0,0]".equals(first.getJSONArray("sk").toString()), "compact ordered payload");
+        shop.messageId = 354;
+        shop.refreshSeqBySeat.put(2, 2);
+        BattleCaptureState.accept(shop, 10, 90);
+        phase.phase = "self";
+        BattleCaptureState.accept(phase, 11, 91);
+        shop.refreshSeqBySeat.put(2, 3);
+        BattleCaptureState.accept(shop, 12, 92);
+        org.json.JSONArray trace = new org.json.JSONObject(BattleCaptureState.prepTraceJson(serial)).getJSONArray("prep_trace");
+        check(trace.length() == 2 && trace.getJSONObject(1).getLong("t") == 75, "independent clock and late 354");
+        phase.phase = "prep";
+        BattleCaptureState.accept(phase, 13, 93);
+        for (int i = 0; i < 800; i++) {
+            shop.refreshSeqBySeat.put(2, i);
+            BattleCaptureState.accept(shop, 20, 80);
+        }
+        org.json.JSONObject report = new org.json.JSONObject(BattleCaptureState.json());
+        trace = report.getJSONArray("prep_trace");
+        check(report.getBoolean("prep_trace_truncated") && trace.length() == 800
+            && trace.getJSONObject(799).getInt("s") == 800 && trace.getJSONObject(799).getLong("t") == 75, "trace hard limit");
+        BattleCaptureState.resetMatch();
+        org.json.JSONObject previous = new org.json.JSONObject(BattleCaptureState.prepTraceJson(serial));
+        check(previous.getInt("matchSerial") == serial && previous.getBoolean("prep_trace_truncated")
+            && trace.toString().equals(previous.getJSONArray("prep_trace").toString())
+            && "{}".equals(BattleCaptureState.prepTraceJson(-1)), "previous match serial cache");
+    }
+
     public static void main(String[] args) throws Exception {
         // 1. PacketCodec IPv4 + TCP (含 MSS 选项) 与 UDP 往返校验
         int clientIp = (10 << 24) | (215 << 16) | (173 << 8) | 1;
@@ -301,10 +351,16 @@ public final class VpnCodecAndWireTest {
         d306.writeShort(27); // hp 27
         d306.writeByte(4); // round 4
         d306.writeByte(4); // shop level 4本
-        d306.write(new byte[6]); // remaining 6 bytes
-        d306.writeShort(0); // goods
+        d306.write(new byte[]{12, 0, 0, 3, 1, 2});
+        d306.writeShort(2);
+        d306.write(new byte[]{1, 2, 0, 102, 1, 0, 3, 4, 18, 0});
         d306.writeByte(1); // seq
-        d306.writeShort(0); d306.writeShort(0); d306.writeShort(0); d306.writeShort(0); d306.writeShort(0); // pieces..bonds
+        d306.writeShort(1); d306.writeInt(101); d306.writeShort(1); d306.writeInt(301);
+        d306.writeShort(2005); d306.write(new byte[3]);
+        d306.writeShort(1); d306.writeInt(305); d306.writeShort(4012);
+        d306.writeShort(1); d306.writeInt(300); d306.writeShort(4000);
+        d306.writeShort(1); d306.writeInt(101); d306.writeInt(65537); d306.writeByte(1); d306.writeByte(0);
+        d306.writeShort(1); d306.write(new byte[]{1, 0, 12, 0, 2, 6, 0});
         d306.writeShort(0); d306.writeByte(0); // sp_prepare + 1
         d306.writeShort(0); // enemies
         d306.writeShort(0); d306.writeByte(0); d306.writeShort(0); // after enemies
@@ -813,6 +869,7 @@ public final class VpnCodecAndWireTest {
         testPrepReminder();
         testStackOwnership();
         testHiddenBossAndFullNickname();
+        testPrepTrace(f306);
         System.out.println("VpnCodecAndWire: " + checks + " checks passed");
     }
 

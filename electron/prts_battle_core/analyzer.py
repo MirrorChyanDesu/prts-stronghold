@@ -30,6 +30,7 @@ class Connection:
     last_phase: tuple[int, str] | None = None
     provisional_phase: tuple[int, str] | None = None
     phase_broken: bool = False
+    trace_scene_ended: bool = False
     last_state: int | None = None
     pending_plan: tuple | None = None
     tcp_gap_details: dict[str, dict] = field(default_factory=dict)
@@ -251,6 +252,7 @@ class Analyzer:
         conn.match_key = conn.serial = conn.player = conn.boss_round = None
         conn.last_phase = conn.provisional_phase = conn.last_state = conn.pending_plan = conn.shop_pending = None
         conn.phase_broken = False
+        conn.trace_scene_ended = False
         conn.local_finishes.clear()
         conn.shop_states.clear()
 
@@ -408,13 +410,14 @@ class Analyzer:
                 model.seat_piece_history = {
                     s: dict(entries) for s, entries in provisional.seat_piece_history.items()
                 }
+                model.merge_prep_trace(provisional, max_round=number, self_seat=conn.player)
                 conn.model = model
                 conn.serial = None
                 conn.local_finishes = {round_number: finish for round_number, finish in conn.local_finishes.items()
                                        if round_number <= number}
         if previous and conn.match_key is None and not reset_partial:
             # 全量场景确认同一局后，补回新连接先收到的独立回合与预告。
-            previous[0].merge_reconnect(conn.model)
+            previous[0].merge_reconnect(conn.model, self_seat=conn.player)
         if previous or conn.match_key is not None or reset_partial:
             conn.model, conn.serial = previous[:2] if previous else (MatchStats(), None)
             conn.boss_round = None
@@ -522,6 +525,12 @@ class Analyzer:
             return inferred_round, True
         return None, False
 
+    @staticmethod
+    def _trace_shop(conn, event, number, timestamp):
+        if not conn.trace_scene_ended and conn.player not in conn.model.eliminated and any(
+                shop.get('seat') == conn.player for shop in event.get('shops') or ()):
+            conn.model.record_prep_trace(conn.player, timestamp, number)
+
     def _apply(self, conn, event, timestamp=None):
         kind = event['kind']
         if kind == 'team_status':
@@ -574,15 +583,17 @@ class Analyzer:
                     preparation = event.get('preparation')
                     if preparation:
                         seat, _hp, number = preparation[:3]
-                        if (conn.last_phase is None and 1 <= seat <= 4
+                        if ((conn.last_phase is None or conn.last_phase[0] < number) and 1 <= seat <= 4
                                 and seat not in conn.model.eliminated
                                 and max(1, conn.model.current_round) <= number <= 15):
                             conn.model.observe_round(number)
-                            if conn.model.current_round == 0:
-                                conn.model.current_round = number
+                            conn.model.current_round = number
                             conn.provisional_phase = (number, 'prep')
                         if conn.player is None and seat in range(1, 5) and seat not in conn.model.eliminated:
                             conn.player = seat
+                        phase = conn.last_phase if conn.last_phase and conn.last_phase[0] == number else conn.provisional_phase
+                        if phase in ((number, 'prep'), (number, 'special_prep')):
+                            self._trace_shop(conn, event, number, timestamp)
                     self._flush_local_finishes(conn)
                     return None
                 preparation = event['preparation']
@@ -593,12 +604,13 @@ class Analyzer:
                     if seat in conn.model.eliminated:
                         return  # 准备快照没有复活标记；以服务端 runtime 的确认结果为准。
                     # Server preparation includes a round, but need not distinguish normal/special phases.
-                    if conn.last_phase is None:
+                    if conn.last_phase is None or conn.last_phase[0] < number:
                         conn.provisional_phase = (number, 'prep')
                     conn.model.observe_round(number)
                     conn.model.current_round = number
                     conn.model.set_players({seat: ''})
                     conn.model.set_prep_extras(number, preparation)
+                    self._trace_shop(conn, event, number, timestamp)
                     if hp > 0:
                         conn.model.set_player_status(number, {seat: {'hp': hp}})
                 return None
@@ -606,6 +618,7 @@ class Analyzer:
                 if kind == 'phase':
                     number = event['round']
                     phase = event['phase']
+                    conn.trace_scene_ended = phase == 'end'
                     conn.model.prep_phase(number, phase, timestamp, has_runtime=bool(event.get('player_status')))
                     conn.model.prep_force_end_ts = event.get('force_end_ts')
                     if event.get('players'):
@@ -671,6 +684,8 @@ class Analyzer:
                         raw_state = event.get('state')
                         conn.last_state = int(raw_state) if isinstance(raw_state, int) and not isinstance(raw_state, bool) else None
                         conn.model.set_phase(number, phase)
+                        if phase in ('prep', 'special_prep'):
+                            self._trace_shop(conn, event, number, timestamp)
                     if number:
                         if phase in ('prep', 'special_prep', 'self'):
                             conn.current_candidate_round = number
@@ -783,6 +798,10 @@ class Analyzer:
                 local_active = conn.player not in model.eliminated or number <= model.eliminated[conn.player]
                 if kind == 'board_position':
                     model.update_board_status(number, event['seat'], event['positions'], event['pos_meta'], event['raw_bonds'])
+                    phase = conn.provisional_phase or conn.last_phase
+                    if (event['seat'] == conn.player and conn.player not in model.eliminated and not conn.trace_scene_ended
+                            and phase in ((number, 'prep'), (number, 'special_prep'))):
+                        model.record_prep_trace(conn.player, timestamp, number)
                 if data and conn.last_phase == (number, 'self') and local_active and not data.self_finish_seen:
                     if kind == 'self_kill':
                         data.self_kills[event['enemy_inst_id']] = event['attacker_inst_id']
@@ -861,7 +880,7 @@ class Analyzer:
             )
         conn.local_finishes.clear()
 
-    def snapshot(self) -> dict:
+    def snapshot(self, include_prep_trace=True) -> dict:
         key, conn = self.current if self.current else (None, None)
         player = conn.player if conn else None
         if conn and player is None:
@@ -896,7 +915,7 @@ class Analyzer:
         }
         if conn and player is not None and conn.player is None:
             summary['self_basis'] = 'help'
-        match = conn.model.snapshot(self_seat=player) if conn else {"players": {}, "rounds": {}}
+        match = conn.model.snapshot(self_seat=player, include_prep_trace=include_prep_trace) if conn else {"players": {}, "rounds": {}}
         if conn:
             for number, row in match['rounds'].items():
                 finish = conn.local_finishes.get(number)

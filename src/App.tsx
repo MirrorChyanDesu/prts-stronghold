@@ -76,6 +76,7 @@ import { demoReport, type DemoScene } from './desktop/demo/battleReportFixture';
 import { HotUpdateControl, type HotUpdateSummary } from './desktop/HotUpdateControl';
 import { useReportPersistence } from './desktop/useReportPersistence';
 import { useMetaTelemetryReporter } from './desktop/useMetaTelemetryReporter';
+import { TelemetryPrivacyToggle } from './shared/TelemetryPrivacyToggle';
 import { getLanSyncMenuPresentation, LanSyncDialog } from './desktop/LanSyncDialog';
 import { buildSlimCompSnapshot } from './mobile/webCompanionModel';
 import { ShopTargetModal } from './desktop/ShopTargetModal';
@@ -1735,6 +1736,8 @@ export default function App() {
                     })}
                   </div>
                 </div>
+
+                <TelemetryPrivacyToggle variant="desktop" />
 
                 <div className="d-sysmenu-list">
                   <button

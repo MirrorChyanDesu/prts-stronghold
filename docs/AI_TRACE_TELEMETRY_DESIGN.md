@@ -14,7 +14,7 @@
 ### 1.1 采集范围与防膨胀硬上限
 - **采集对象**：仅记录**本机席位（`self_seat`）**在备战期每次收到 `down 306 / 354`（`set_shops`）或棋盘状态变更（`update_board_status`）时的精简帧。
 - **变更去重**：计算关键状态签名 `(round, shop_level, coin, free_refresh_cnt, refresh_seq, goods_type, special_refresh, skill_status, shop, pieces, piece_equips, positions, pos_meta, equips, traps, raw_bonds)`，仅当与上一帧不同时追加，跳过无变化心跳帧。
-- **硬上限**：单局最多追加 **`240` 帧**；达到上限后停止追加，并在战报顶层置 `prep_trace_truncated: true`（未截断则不写或为 `false`）。
+- **硬上限**：单局最多追加 **`800` 帧**（覆盖 99%+ 完整 15 回合高经济 R14/R15 对局不断尾）；达到上限后停止追加，并在战报顶层置 `prep_trace_truncated: true`（未截断则不写或为 `false`）。
 - **零回归铁律**：不修改 `lineups`、`round_lineups`、`prep_reminders`、`deck_pool` 等任何既有字段格式；老战报无 `prep_trace` 时前端平滑兼容。
 
 ### 1.2 单帧 Schema（顶层字段名：`prep_trace`）
@@ -41,7 +41,7 @@ Python（[electron/prts_battle_core/stats.py](file:///D:/download/prts-stronghol
 
 | 键 | 含义 | 类型与约定 |
 |---|---|---|
-| `s` | 帧序号 | `int`（`1..240`） |
+| `s` | 帧序号 | `int`（`1..800`） |
 | `r` | 回合号 | `int`（`1..15`） |
 | `t` | 相对毫秒差 | `int >= 0`（相对本局首条 `prep_trace` 帧的单调时钟差，**禁止存墙钟 Unix 时间戳**） |
 | `lv` | 商店等级 | `int`（`0..6`） |
@@ -109,9 +109,9 @@ export interface TraceRecordV1 {
 ```
 
 ### 2.4 本地攒批与 gzip 上传（`src/shared/plazaApi.ts`）
-- **本地队列**：持久化在 `localStorage`（key: `prts:ai-trace-queue:v1`，上限 `15` 条，超上限 FIFO 丢最旧，绝不撑爆存储）；
-- **触发发送条件**（任一满足即打包发送最多 `5` 条）：
-  1. 队列长度 `>= 5`；
+- **本地队列**：持久化在 `localStorage`（key: `prts:ai-trace-queue:v1`，硬上限 **`8` 条且总字符预算 `<= 1.8 MiB`**，写满或触发 `QuotaExceededError` 时 FIFO 丢最旧，绝不撑爆 5 MiB `localStorage` 配额）；
+- **触发发送条件**（任一满足即打包发送最多 `5` 条，且单批解压前 NDJSON 控制在 `<= 1.5 MiB` 内）：
+  1. 队列长度 `>= 5` 或队列未压缩总字节 `>= 900 KiB`；
   2. 队列最早一条距今 `>= 6` 小时（或应用进入结算且距上次成功/尝试发送 `>= 30` 分钟且队列 `>= 1`）；
 - **打包与压缩**：将本批 `1..5` 条序列化为 NDJSON（每行一条 JSON），优先使用浏览器/Electron 原生 `CompressionStream('gzip')` 压缩（带 `Content-Encoding: gzip`），若运行环境不支持则发送明文 UTF-8 NDJSON；
 - **请求格式**：
@@ -139,8 +139,8 @@ bucket_name = "prts-ai-traces"
 在 `[vars]` 中新增独立配额（**与现有 `MEDIA` 桶和 `MAX_MONTHLY_R2_CLASS_A` 完全分离，绝不互相挤压**）：
 - `MAX_DAILY_TRACE_BATCHES = "2000"`（约 10,000 局/天封顶）
 - `MAX_MONTHLY_TRACE_CLASS_A = "80000"`（占 R2 免费 100 万次/月的 8%）
-- `MAX_TRACE_BODY_BYTES = "262144"`（单批请求体硬上限 `256 KiB`）
-- `MAX_TRACE_DECOMPRESSED_BYTES = "1048576"`（解压防炸弹硬上限 `1 MiB`）
+- `MAX_TRACE_BODY_BYTES = "393216"`（单批请求体硬上限 `384 KiB`）
+- `MAX_TRACE_DECOMPRESSED_BYTES = "2097152"`（解压防炸弹硬上限 `2 MiB`）
 - `MAX_TRACE_RECORDS_PER_BATCH = "10"`
 - `MAX_DAILY_TRACE_BATCHES_PER_IP = "24"`
 
@@ -152,7 +152,7 @@ bucket_name = "prts-ai-traces"
    - **解压与防 Zip Bomb**：若带 `Content-Encoding: gzip`，用 `DecompressionStream('gzip')` 流式读取并强制截断检查 `<= MAX_TRACE_DECOMPRESSED_BYTES`；非法 gzip 返回 `400`。
    - **严格零 PII 白名单校验**：
      - NDJSON 行数 `1..MAX_TRACE_RECORDS_PER_BATCH`；
-     - 每条必须含 `v === 1`、32 位 hex `traceId`、合法 `catalogVersion` / `playType` / `modeId`（拒绝 `mode_training_2` / `mode_solo_stage`）、`6 <= maxRound <= 15`、有效 `prepTrace`（`3..240` 帧）；
+     - 每条必须含 `v === 1`、32 位 hex `traceId`、合法 `catalogVersion` / `playType` / `modeId`（拒绝 `mode_training_2` / `mode_solo_stage`）、`6 <= maxRound <= 15`、有效 `prepTrace`（`3..800` 帧）；
      - **顶层与嵌套对象严禁出现黑名单/白名单外键**（尤其严格拒收 `players` / `accounts` / `nickname` / `playerName` / `uid` / `ip` / `email`），任何非法键整批 `400 { ok: false, error: 'invalid_schema' }` 拒绝。
    - **写入 R2**：将校验通过的规范化 NDJSON 经 `CompressionStream('gzip')` 重新压缩，写入 `env.AI_TRACES.put('v1/<catalog>/<YYYY-MM-DD>/<HH>-<uuid>.ndjson.gz', bytes, { httpMetadata: { contentType: 'application/x-ndjson', contentEncoding: 'gzip' }, customMetadata: { count, catalog, dayUtc } })`，返回 `200 { ok: true, accepted: validCount, batchKey }`（`Cache-Control: private, no-store`）。
 2. **超管离线拉取接口（供训练机脚本按天同步）**：

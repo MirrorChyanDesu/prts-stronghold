@@ -9,7 +9,8 @@ const ALLOWED_PLAZA_API_HOSTS = new Set([
 ]);
 
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
-const ALLOWED_REQUEST_HEADERS = new Set(['authorization', 'content-type', 'accept']);
+const ALLOWED_REQUEST_HEADERS = new Set(['authorization', 'content-type', 'accept', 'content-encoding',
+  'x-prts-trace-schema', 'x-prts-trace-count', 'x-prts-catalog']);
 const ALLOWED_HOT_UPDATE_HEADERS = new Set(['range', 'accept-encoding']);
 const MAX_REQUEST_BODY_BYTES = 22 * 1024 * 1024;
 const MAX_RESPONSE_BODY_BYTES = 16 * 1024 * 1024;

@@ -43,6 +43,7 @@ final class BattleCaptureState {
 
     static final class BondStatus {
         final String bondId;
+        final int bondIdent;
         final String name;
         final int count;      // 兼容既有 HUD/单测展示口径（叠层盟约为 stacks，否则为 opCount）
         final int opCount;    // 真实在场人数（raw[6] 或客户端推算人数）
@@ -59,6 +60,7 @@ final class BattleCaptureState {
         }
         BondStatus(String bondId, String name, int displayCount, int opCount, int baseStacks, int tempStacks, int stacks, int threshold, boolean active) {
             this.bondId = bondId != null ? bondId : "";
+            this.bondIdent = StrongholdWireDecoder.bondIdent(bondId);
             this.name = name;
             this.count = Math.min(999, Math.max(0, displayCount));
             this.opCount = Math.min(999, Math.max(0, opCount));
@@ -434,6 +436,18 @@ final class BattleCaptureState {
     private static int packetCount = 0;
     private static int messageCount = 0;
     private static long lastUpdateAt = 0;
+    static final int PREP_TRACE_MAX_FRAMES = 800;
+    private static JSONArray prepTrace = new JSONArray();
+    private static boolean prepTraceTruncated;
+    private static long traceStartMs, traceLastMs;
+    private static String lastTraceSignature;
+    private static int prevTraceMatchSerial, confirmedPhaseRound;
+    private static String prevPrepTraceJson = "{}";
+    private static List<int[]> traceGoods = Collections.emptyList();
+    private static Map<Integer, Integer> traceTraps = Collections.emptyMap();
+    private static List<String> traceRawBonds = Collections.emptyList();
+    private static int traceRefreshSeq, traceGoodsType, traceSpecialRefresh;
+
     private static int matchSerial = 0;
     private static int lastMatchSerial = 0;
 
@@ -792,6 +806,19 @@ final class BattleCaptureState {
     }
 
     private static void clearMatch() {
+        if (matchSerial > 0) {
+            prevTraceMatchSerial = matchSerial;
+            prevPrepTraceJson = currentTraceJson();
+        }
+        prepTrace = new JSONArray();
+        prepTraceTruncated = false;
+        lastTraceSignature = null;
+        traceLastMs = 0;
+        confirmedPhaseRound = 0;
+        traceGoods = Collections.emptyList();
+        traceTraps = Collections.emptyMap();
+        traceRawBonds = Collections.emptyList();
+        traceRefreshSeq = traceGoodsType = traceSpecialRefresh = 0;
         broadcastMilestones.clear();
         clearProtocolState();
         matchSerial = 0;
@@ -837,10 +864,15 @@ final class BattleCaptureState {
     }
 
     static synchronized void accept(StrongholdWireDecoder.Event ev) {
-        accept(ev, System.currentTimeMillis());
+        accept(ev, System.currentTimeMillis(), System.nanoTime() / 1_000_000L);
     }
 
     static synchronized void accept(StrongholdWireDecoder.Event ev, long now) {
+        accept(ev, now, now);
+    }
+
+    static synchronized void accept(StrongholdWireDecoder.Event ev, long wallNowMs, long monoNowMs) {
+        long now = wallNowMs;
         if (ev == null) return;
         messageCount++;
         lastUpdateAt = now;
@@ -938,6 +970,7 @@ final class BattleCaptureState {
                     bossLastMs = now;
                 }
                 phase = ev.phase;
+                confirmedPhaseRound = ev.round > 0 ? ev.round : currentRound;
             }
 
             updateRuntimeMaps(ev, now);
@@ -1011,7 +1044,7 @@ final class BattleCaptureState {
         } else if ("preparation".equals(ev.kind)) {
             if (ev.round >= 1 && ev.round <= 15 && ev.round >= currentRound) {
                 currentRound = ev.round;
-                if (!"boss".equals(phase)) phase = "prep";
+                if (confirmedPhaseRound != ev.round) phase = "prep";
             }
             if (ev.seat >= 1 && ev.seat <= 4) {
                 if (selfSeat == 0) selfSeat = ev.seat;
@@ -1166,12 +1199,38 @@ final class BattleCaptureState {
                 reminderSkills.put(s, ev.skillIdBySeat.getOrDefault(s, ""));
             }
         }
+        boolean localShop = ev.shopGoodsBySeat.containsKey(selfSeat)
+            && ("phase".equals(ev.kind) || "preparation".equals(ev.kind)) && ev.round == currentRound;
+        boolean localBoard = "board_position".equals(ev.kind) && ev.seat == selfSeat;
+        if ((localShop || localBoard) && selfSeat >= 1 && selfSeat <= 4 && currentRound >= 1
+                && seatHp(selfSeat) != 0 && ("prep".equals(phase) || "special_prep".equals(phase))) {
+            if (prepTrace.length() >= PREP_TRACE_MAX_FRAMES) {
+                prepTraceTruncated = true;
+            } else {
+                updatePrepTrace(ev, localShop, monoNowMs);
+            }
+        }
         if (currentRound > 0 && currentRound != prevRound) {
             try { OverlayService.notifyObservedRound(currentRound); } catch (Throwable ignored) {}
         }
         if (shouldPushOverlay) {
             pushToOverlay();
         } else LanHostServer.onCaptureUpdated();
+    }
+
+    private static void updatePrepTrace(StrongholdWireDecoder.Event ev, boolean localShop, long monoNowMs) {
+        if (localShop) {
+            traceGoods = new ArrayList<>(ev.shopGoodsBySeat.get(selfSeat));
+            traceGoods.sort(Comparator.comparingInt(g -> g[0]));
+            traceTraps = ev.trapsBySeat.getOrDefault(selfSeat, Collections.emptyMap());
+            traceRefreshSeq = ev.refreshSeqBySeat.getOrDefault(selfSeat, 0);
+            traceGoodsType = ev.goodsTypeBySeat.getOrDefault(selfSeat, 0);
+            traceSpecialRefresh = ev.specialRefreshBySeat.getOrDefault(selfSeat, 0);
+        }
+        traceRawBonds = new ArrayList<>(localShop ? ev.rawShopBondsBySeat.getOrDefault(selfSeat,
+            Collections.emptyList()) : ev.rawBonds);
+        Collections.sort(traceRawBonds);
+        recordPrepTraceFrame(monoNowMs);
     }
 
     private static void mergeHelpKillRecord(RoundLeakRecord rec, String key, StrongholdWireDecoder.HelpKill hk) {
@@ -2516,7 +2575,89 @@ final class BattleCaptureState {
         return out;
     }
 
-    static synchronized String json() {
+    private static JSONArray ints(int... values) {
+        JSONArray array = new JSONArray();
+        for (int value : values) array.put(value);
+        return array;
+    }
+
+    private static void recordPrepTraceFrame(long monoNowMs) {
+        try {
+            JSONObject frame = new JSONObject();
+            int[] reminder = reminders.get(selfSeat);
+            frame.put("r", currentRound).put("lv", seatShopLevel(selfSeat))
+                .put("c", reminder == null ? -1 : reminder[1]).put("fr", reminder == null ? 0 : reminder[2])
+                .put("rq", traceRefreshSeq).put("gt", traceGoodsType).put("sr", traceSpecialRefresh);
+            if (reminder != null)
+                frame.put("sk", ints(reminder[3] != 0 ? 1 : 0, reminder[4], reminder[5], reminder[6], reminder[7]));
+            JSONArray shop = new JSONArray(), pieces = new JSONArray(), equipment = new JSONArray();
+            for (int[] good : traceGoods) shop.put(ints(good));
+            Map<Integer, Integer> pos = positions.getOrDefault(selfSeat, Collections.emptyMap());
+            Map<Integer, int[]> metadata = posMeta.getOrDefault(selfSeat, Collections.emptyMap());
+            Map<Integer, List<Integer>> attached = pieceEquipsBySeat.getOrDefault(selfSeat, Collections.emptyMap());
+            for (Map.Entry<Integer, Integer> piece : new java.util.TreeMap<>(
+                    pieceIds.getOrDefault(selfSeat, Collections.emptyMap())).entrySet()) {
+                int inst = piece.getKey();
+                int[] flags = metadata.get(inst);
+                pieces.put(ints(inst, piece.getValue(), pos.getOrDefault(inst, -1),
+                    flags == null ? 0 : flags[0], flags == null ? 0 : flags[1])
+                    .put(new JSONArray(attached.getOrDefault(inst, Collections.emptyList()))));
+            }
+            for (Map.Entry<Integer, Integer> item : new java.util.TreeMap<>(
+                    equipInstToIdentBySeat.getOrDefault(selfSeat, Collections.emptyMap())).entrySet())
+                equipment.put(ints(item.getKey(), item.getValue()));
+            frame.put("sh", shop).put("p", pieces).put("eq", equipment);
+            List<int[]> bonds = new ArrayList<>();
+            for (String raw : traceRawBonds) {
+                int active = Integer.parseInt(raw.substring(0, 2), 16);
+                int base = Integer.parseInt(raw.substring(2, 6), 16);
+                int temp = Integer.parseInt(raw.substring(6, 10), 16);
+                if (active != 0 || base > 0 || temp > 0)
+                    bonds.add(new int[] {Integer.parseInt(raw.substring(10, 12), 16), base, temp});
+            }
+            if (!bonds.isEmpty()) {
+                bonds.sort(Comparator.comparingInt(b -> b[0]));
+                JSONArray bd = new JSONArray();
+                for (int[] bond : bonds) bd.put(ints(bond));
+                frame.put("bd", bd);
+            }
+            StringBuilder sig = new StringBuilder(frame.toString()).append(java.util.Arrays.toString(reminder)).append(traceRawBonds)
+                .append(new java.util.TreeMap<>(traceTraps)).append(new java.util.TreeMap<>(pos));
+            for (Map.Entry<Integer, int[]> entry : new java.util.TreeMap<>(metadata).entrySet())
+                sig.append(entry.getKey()).append(java.util.Arrays.toString(entry.getValue()));
+            String signature = sig.toString();
+            if (signature.equals(lastTraceSignature)) return;
+            if (prepTrace.length() == 0) {
+                traceStartMs = monoNowMs;
+                if (matchSerial == 0) matchSerial = ++lastMatchSerial;
+            }
+            traceLastMs = Math.max(traceLastMs, monoNowMs - traceStartMs);
+            prepTrace.put(frame.put("s", prepTrace.length() + 1).put("t", traceLastMs));
+            lastTraceSignature = signature;
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String currentTraceJson() {
+        try {
+            JSONObject result = new JSONObject().put("matchSerial", matchSerial).put("prep_trace", prepTrace);
+            if (prepTraceTruncated) result.put("prep_trace_truncated", true);
+            return result.toString();
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static synchronized String prepTraceJson(int requestedSerial) {
+        if (requestedSerial == matchSerial) return currentTraceJson();
+        return requestedSerial == prevTraceMatchSerial ? prevPrepTraceJson : "{}";
+    }
+
+    static synchronized String json() { return jsonInternal(true); }
+    static synchronized String jsonForLivePoll() { return jsonInternal(false); }
+
+    private static String jsonInternal(boolean includePrepTrace) {
         try {
             TelemetrySnapshot snap = buildTelemetrySnapshot();
             SelfPeakSummary peakSummary = computeSelfOperatorPeaks();
@@ -2527,6 +2668,10 @@ final class BattleCaptureState {
             obj.put("packets", packetCount);
             obj.put("messages", messageCount);
             obj.put("matchSerial", matchSerial);
+            obj.put("boss_id", bossIdRaw).put("hidden_boss_id", hiddenBossIdRaw)
+                .put("prep_trace_count", prepTrace.length());
+            if (prepTraceTruncated) obj.put("prep_trace_truncated", true);
+            if (includePrepTrace && prepTrace.length() > 0) obj.put("prep_trace", prepTrace);
             obj.put("stage_id", stageId != null ? stageId : "");
             obj.put("round", currentRound);
             obj.put("phase", phase);

@@ -1362,3 +1362,200 @@ export function submitAnonymousMetaTelemetry(
     signal: options?.signal,
   });
 }
+
+export interface AnonymousAiTraceSubmitResponse {
+  ok: boolean;
+  accepted?: number;
+  disabled?: boolean;
+  throttled?: boolean;
+  batchKey?: string;
+  error?: string;
+}
+
+export interface SubmitAnonymousAiTracesOptions {
+  ndjson: string;
+  count: number;
+  catalogVersion: string;
+  gzip?: boolean;
+  timeoutMs?: number;
+  baseUrl?: string;
+  signal?: AbortSignal;
+}
+
+export async function compressUtf8Gzip(text: string): Promise<{ body: Uint8Array | string; compressed: boolean }> {
+  if (typeof CompressionStream === 'function') {
+    try {
+      const encoder = new TextEncoder();
+      const inputBytes = encoder.encode(text);
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(inputBytes);
+          controller.close();
+        },
+      }).pipeThrough(new CompressionStream('gzip') as unknown as TransformStream<Uint8Array, Uint8Array>);
+      const reader = stream.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          chunks.push(value);
+          total += value.byteLength;
+        }
+      }
+      if (total > 0) {
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        return { body: merged, compressed: true };
+      }
+    } catch {
+      // Fall back to plain UTF-8 NDJSON when CompressionStream('gzip') is unavailable or fails.
+    }
+  }
+  return { body: text, compressed: false };
+}
+
+export async function submitAnonymousAiTraces(
+  options: SubmitAnonymousAiTracesOptions,
+): Promise<AnonymousAiTraceSubmitResponse> {
+  const {
+    ndjson,
+    count,
+    catalogVersion,
+    gzip = true,
+    timeoutMs = 8000,
+    baseUrl,
+    signal,
+  } = options;
+  const bases = resolvePlazaApiCandidates(baseUrl);
+  const electronNet = getElectronPlazaNet();
+  const plan = buildTransportPlan(bases, Boolean(electronNet));
+  const payload = gzip ? await compressUtf8Gzip(ndjson) : { body: ndjson, compressed: false };
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/x-ndjson',
+    'X-PRTS-Trace-Schema': '1',
+    'X-PRTS-Trace-Count': String(Math.max(1, Math.trunc(count))),
+    'X-PRTS-Catalog': String(catalogVersion || 'seq1'),
+  };
+  if (payload.compressed) {
+    headers['Content-Encoding'] = 'gzip';
+  }
+
+  const deadline = Date.now() + Math.max(timeoutMs, 1000) * Math.min(plan.length, 2);
+  let lastNetworkDetail = '';
+  let lastServerError: PlazaApiError | null = null;
+
+  for (let i = 0; i < plan.length; i++) {
+    if (signal?.aborted) {
+      throw new PlazaApiError('请求已取消', 0, 'aborted');
+    }
+    const { base, transport } = plan[i];
+    const remainingMs = deadline - Date.now();
+    if (i > 0 && remainingMs <= 800) break;
+    const attemptTimeoutMs = Math.max(1500, Math.min(timeoutMs, remainingMs));
+    const url = `${base}/api/v1/ai-traces/submit`;
+
+    if (transport === 'fetch') {
+      try {
+        const resp = await fetchWithAttemptTimeout(
+          url,
+          {
+            method: 'POST',
+            headers,
+            body: payload.body as BodyInit,
+          },
+          attemptTimeoutMs,
+          signal,
+        );
+        const data = parseJsonObjectSafe(resp.text) as unknown as AnonymousAiTraceSubmitResponse;
+        if (resp.status === 200 || resp.status === 202) {
+          if (!ENV_PLAZA_API_BASE && !baseUrl) preferredApiBase = base;
+          if (electronNet) preferElectronDirect = false;
+          return {
+            ok: data.ok !== false,
+            accepted: typeof data.accepted === 'number' ? data.accepted : 0,
+            disabled: data.disabled === true,
+            throttled: data.throttled === true,
+            batchKey: typeof data.batchKey === 'string' ? data.batchKey : undefined,
+            error: typeof data.error === 'string' ? data.error : undefined,
+          };
+        }
+        const httpErr = new PlazaApiError(
+          String(data.error || `HTTP ${resp.status}`),
+          resp.status,
+          String(data.error || 'trace_submit_failed'),
+        );
+        if (resp.status >= 400 && resp.status < 500 && resp.status !== 429) {
+          throw httpErr;
+        }
+        lastServerError = httpErr;
+      } catch (err) {
+        if (err instanceof PlazaApiError) {
+          if (err.status >= 400 && err.status < 500 && err.status !== 429) throw err;
+          lastServerError = err;
+        } else {
+          const detail = extractThrownDetail(err);
+          if (detail) lastNetworkDetail = detail;
+        }
+      }
+      continue;
+    }
+
+    if (electronNet) {
+      const direct = await invokeElectronPlazaNet(
+        electronNet,
+        {
+          url,
+          method: 'POST',
+          headers,
+          body: payload.body,
+          timeoutMs: attemptTimeoutMs,
+          allowRetryOnTimeout: false,
+        },
+        signal,
+      );
+      if (direct.status > 0) {
+        const data = parseJsonObjectSafe(direct.bodyText || '') as unknown as AnonymousAiTraceSubmitResponse;
+        if (direct.status === 200 || direct.status === 202) {
+          if (!ENV_PLAZA_API_BASE && !baseUrl) preferredApiBase = base;
+          preferElectronDirect = true;
+          return {
+            ok: data.ok !== false,
+            accepted: typeof data.accepted === 'number' ? data.accepted : 0,
+            disabled: data.disabled === true,
+            throttled: data.throttled === true,
+            batchKey: typeof data.batchKey === 'string' ? data.batchKey : undefined,
+            error: typeof data.error === 'string' ? data.error : undefined,
+          };
+        }
+        const httpErr = new PlazaApiError(
+          String(data.error || `HTTP ${direct.status}`),
+          direct.status,
+          String(data.error || 'trace_submit_failed'),
+        );
+        if (direct.status >= 400 && direct.status < 500 && direct.status !== 429) {
+          throw httpErr;
+        }
+        lastServerError = httpErr;
+      } else {
+        const directDetail = direct.errorMessage || direct.errorCode || '';
+        if (directDetail) lastNetworkDetail = directDetail;
+      }
+    }
+  }
+
+  if (lastServerError) throw lastServerError;
+  throw new PlazaApiError(
+    formatPlazaNetworkError(lastNetworkDetail),
+    0,
+    'network_error',
+    undefined,
+    lastNetworkDetail || undefined,
+  );
+}

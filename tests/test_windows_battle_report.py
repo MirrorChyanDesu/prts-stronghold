@@ -244,6 +244,61 @@ class PreparationTelemetryTests(unittest.TestCase):
 
 
 class MatchStatsTests(unittest.TestCase):
+    def test_prep_trace_normalization_dedup_and_relative_time(self):
+        model = MatchStats()
+        shop = dict(seat=2, round=5, shop_level=4, coin=12, free_refresh_cnt=1, refresh_seq=3,
+                    skill_id='', skill_status=dict(is_active=True, cost=0, used_count=0,
+                                                   limited_count=1, available_round=2),
+                    shop=[dict(slot=1, price=2, chess_id=102, frozen=1),
+                          dict(slot=0, price=3, chess_id=1042, frozen=0)],
+                    pieces={101: 2005}, piece_equips={101: [301]}, positions={101: 65537},
+                    pos_meta={101: (1, 0)}, equips={305: 4012}, traps={300: 4000},
+                    raw_bonds=['01000c00020600', '00000000000302'])
+        model.set_shops([shop])
+        self.assertFalse(model.record_prep_trace(1, 0))
+        self.assertTrue(model.record_prep_trace(2, 0))
+        self.assertEqual(dict(s=1, r=5, t=0, lv=4, c=12, fr=1, rq=3, gt=0, sr=0,
+                              sk=[1, 0, 0, 1, 2], sh=[[0, 3, 1042, 0], [1, 2, 102, 1]],
+                              p=[[101, 2005, 65537, 1, 0, [301]]], eq=[[300, 4000], [305, 4012]],
+                              bd=[[6, 12, 2]]), model.prep_trace[0])
+        self.assertFalse(model.record_prep_trace(2, 1))
+        model.set_shops([dict(shop, equips=shop['traps'], traps=shop['equips'])])
+        self.assertTrue(model.record_prep_trace(2, 1.5))
+        model.update_board_status(5, 2, {}, {}, [])
+        self.assertTrue(model.record_prep_trace(2, 1))
+        self.assertEqual([0, 1500, 1500], [frame['t'] for frame in model.prep_trace])
+        self.assertNotIn('prep_trace', model.snapshot(include_prep_trace=False))
+        self.assertEqual(model.prep_trace, model.snapshot()['prep_trace'])
+
+    def test_prep_trace_reconnect_capacity(self):
+        model, incoming = MatchStats(), MatchStats()
+        for i in range(799):
+            model.set_shops([dict(seat=1, round=1, refresh_seq=i)])
+            model.record_prep_trace(1, i)
+        for i in range(2):
+            incoming.set_shops([dict(seat=1, round=2, refresh_seq=i)])
+            incoming.record_prep_trace(1, 799 + i)
+        model.merge_reconnect(incoming)
+        self.assertEqual((800, 799000), (model.prep_trace[-1]['s'], model.prep_trace[-1]['t']))
+        self.assertEqual(800, len(model.prep_trace))
+        self.assertTrue(model.snapshot()['prep_trace_truncated'])
+
+    def test_prep_trace_purchase_and_board_require_local_preparation(self):
+        from electron.prts_battle_core.analyzer import Connection
+        analyzer, conn = Analyzer(), Connection(1)
+        shop = dict(seat=2, round=4, refresh_seq=2)
+        purchase = dict(kind='shop_purchase_result', preparation=(2, 24, 4), shops=[shop])
+        analyzer._apply(conn, purchase, 0)
+        self.assertEqual(1, len(conn.model.prep_trace))
+        board = dict(kind='board_position', seat=1, positions={101: 2}, pos_meta={}, raw_bonds=[])
+        analyzer._apply(conn, board, 1)
+        self.assertEqual(1, len(conn.model.prep_trace))
+        analyzer._apply(conn, dict(board, seat=2), 2)
+        self.assertEqual(2, len(conn.model.prep_trace))
+        conn.last_phase, conn.provisional_phase = (4, 'self'), None
+        analyzer._apply(conn, dict(purchase, shops=[dict(shop, refresh_seq=3)]), 3)
+        self.assertEqual(2, len(conn.model.prep_trace))
+
     def test_zero_refresh_does_not_erase_positive_hp_cost_across_updates_or_reconnects(self):
         report = MatchStats()
         report.set_hp_costs(7, {1: 10})
@@ -1322,6 +1377,20 @@ class BossCaptureTests(unittest.TestCase):
 
 
 class LiveCaptureTests(unittest.TestCase):
+    def test_live_ipc_omits_trace_until_terminal_report(self):
+        body = struct.pack('!BhB7B', 2, 24, 4, 2, 5, 0, 0, 0, 0, 0)
+        body += struct.pack('!HB5H', 0, 1, 0, 0, 0, 0, 0)
+        body += struct.pack('!HBHHBHH', 0, 0, 0, 0, 0, 0, 0) + wire_text('') + bytes(13)
+        purchase = frame(354, bytes(6) + b'\x01' + body)
+        results = [(segment(OLD[::-1], 1, purchase), 'down'), RetiredConnections((OLD,))]
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            collect_reports(iter(results), Event(), lambda status: self.fail(status))
+        active, terminal, cleared = [json.loads(line)['report'] for line in out.getvalue().splitlines()]
+        self.assertNotIn('prep_trace', active)
+        self.assertEqual([1], [frame['s'] for frame in terminal['prep_trace']])
+        self.assertIsNone(cleared)
+
     def test_worker_reports_top_unknown_message_ids_without_payload_data(self):
         payload = frame(310, runtime_body({})) + frame(399, bytes(8))
         results = [(segment(OLD[::-1], 100, payload), 'down')]

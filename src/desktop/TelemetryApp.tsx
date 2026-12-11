@@ -59,6 +59,7 @@ import { NpcapSetupBanner } from './NpcapSetupBanner';
 import { ReportStorageButton } from './ReportStorageDialog';
 import { useReportPersistence } from './useReportPersistence';
 import { useMetaTelemetryReporter } from './useMetaTelemetryReporter';
+import { TelemetryPrivacyToggle } from '../shared/TelemetryPrivacyToggle';
 import { isSoloStageMode } from './combatTelemetry';
 import { isCombatRound, summarizeBattleReport, type ReportSummary } from './battleReportExport';
 import {
@@ -914,6 +915,8 @@ export default function TelemetryApp({
                     })}
                   </div>
                 </div>
+
+                <TelemetryPrivacyToggle variant="desktop" />
 
                 <div className="d-sysmenu-list">
                   <button
