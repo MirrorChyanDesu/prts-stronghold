@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -11,72 +13,97 @@ using System.Windows.Forms;
 
 internal sealed class StartupSplash : Form
 {
-    private static readonly Rectangle CliCard = new Rectangle(46, 180, 388, 108);
-    private static readonly Rectangle TitleBand = new Rectangle(24, 108, 432, 34);
+    private const double RasterDurationMs = 680.0;
+    private const double BeamDurationMs = 720.0;
+    private const double ReadyHoldMs = 160.0;
+    private const double ExitCollapseMs = 220.0;
+
+    private static readonly Rectangle CliCard = new Rectangle(50, 178, 380, 90);
+
     private readonly Color accentColor;
+    private readonly Color accentHighlight = Color.FromArgb(167, 243, 208);
     private readonly string displayTitle;
+    private readonly string protocolLine;
     private readonly bool isTelemetry;
     private readonly Stopwatch clock = Stopwatch.StartNew();
-    private readonly Font titleFont = new Font("Microsoft YaHei UI", 16.5F, FontStyle.Bold);
-    private readonly Font monoFont = new Font("Consolas", 9.5F, FontStyle.Regular);
-    private readonly Font monoBoldFont = new Font("Consolas", 9.5F, FontStyle.Bold);
-    private readonly Font statusFont = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
-    private readonly Font tagFont = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold);
-    private readonly Bitmap artwork;
+    private readonly Font titleFont = new Font("Microsoft YaHei UI", 15.75F, FontStyle.Bold);
+    private readonly Font subtitleFont = new Font("Consolas", 9.0F, FontStyle.Regular);
+    private readonly Font monoFont = new Font("Consolas", 9.0F, FontStyle.Regular);
+    private readonly Font monoBoldFont = new Font("Consolas", 9.0F, FontStyle.Bold);
+    private readonly Font cwdFont = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
+    private readonly Font tagFont = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Regular);
+    private readonly Font tagBoldFont = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold);
+    private readonly Bitmap backdrop;
+    private readonly Bitmap emblem;
+    private readonly Bitmap rasterBuffer;
+    private readonly Bitmap frameBuffer;
     private readonly bool animate;
     private readonly Process launcher;
     private bool unpacked;
+    private bool exiting;
+    private long exitStartMs = -1;
+    private long? forcedElapsedMs = null;
 
     [DllImport("user32.dll")]
     private static extern bool SystemParametersInfo(uint action, uint param, out int value, uint flags);
 
-    private StartupSplash(Bitmap artwork, string title, Color accent, bool isTelemetry, Process launcher)
+    private StartupSplash(Bitmap backdrop, Bitmap emblem, string title, Color accent, bool isTelemetry, Process launcher)
     {
-        this.artwork = artwork;
+        this.backdrop = backdrop;
+        this.emblem = emblem;
         this.displayTitle = string.IsNullOrEmpty(title) ? "PRTS 卫戍终端" : title;
-        this.accentColor = accent;
         this.isTelemetry = isTelemetry;
+        this.protocolLine = isTelemetry ? "STRONGHOLD PROTOCOL // LITE" : "STRONGHOLD PROTOCOL // TERMINAL";
+        this.accentColor = accent;
         this.launcher = launcher;
+        this.rasterBuffer = new Bitmap(backdrop.Width, backdrop.Height, PixelFormat.Format32bppArgb);
+        this.frameBuffer = new Bitmap(backdrop.Width, backdrop.Height, PixelFormat.Format32bppArgb);
+
         int animationsEnabled;
         const uint spiGetClientAreaAnimation = 0x1042;
         animate = !SystemParametersInfo(spiGetClientAreaAnimation, 0, out animationsEnabled, 0) || animationsEnabled != 0;
+
         Text = this.displayTitle;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.None;
-        ClientSize = artwork.Size;
+        ClientSize = backdrop.Size;
+        BackColor = Color.FromArgb(13, 18, 23);
         DoubleBuffered = true;
         KeyPreview = true;
     }
 
-    private int ComputePercent(long elapsedMs)
+    private double ComputePercent(long elapsedMs)
     {
-        double t = elapsedMs / 1000.0;
-        if (unpacked)
+        if (exiting) return 100.0;
+        double sec = elapsedMs / 1000.0;
+        double eased = Math.Min(94.0, 100.0 * (1.0 - Math.Exp(-sec / 1.15)));
+        if (unpacked && eased < 82.0)
         {
-            int p = 82 + (int)Math.Min(17.0, t * 4.5);
-            return Math.Min(99, p);
+            eased = Math.Min(94.0, 82.0 + sec * 6.0);
         }
-        int pct = (int)Math.Round(94.0 * (1.0 - Math.Exp(-t / 1.35)));
-        if (pct < 4) pct = 4;
-        if (pct > 94) pct = 94;
-        return pct;
+        return Math.Max(0.0, Math.Min(94.0, eased));
     }
 
-    private string CurrentStatusLine(long elapsedMs, int pct)
+    private string CurrentCwdLine(long elapsedMs, double pct, bool ready)
     {
+        if (ready) return "✓ ready: " + displayTitle + "已连接";
         long sec = elapsedMs / 1000;
-        string root = isTelemetry ? "~/stronghold/lite" : "~/stronghold/terminal";
-        if (unpacked)
+        string baseCwd;
+        if (pct >= 62.0) baseCwd = "✓ cwd: ~/stronghold/syncing";
+        else if (pct >= 30.0) baseCwd = "✓ cwd: ~/stronghold/mounting";
+        else baseCwd = "✓ cwd: ~/stronghold/verifying";
+
+        if (!unpacked && sec >= 7)
         {
-            if (sec >= 12) return "✓ cwd: " + root + "/kernel · 初始化较慢（按 Esc 隐藏）";
-            return "✓ cwd: " + root + "/kernel · 正在打开主窗口…";
+            return baseCwd + " · 首次解包中 " + sec + "s";
         }
-        if (sec >= 25) return "✓ cwd: " + root + "/unpack · " + sec + "s（检查杀软或按 Esc）";
-        if (sec >= 5) return "✓ cwd: " + root + "/unpack · 首次解包中 " + sec + "s…";
-        if (pct >= 35) return "✓ cwd: " + root + "/vault · 挂载本地索引…";
-        return "✓ cwd: " + root + "/init · 校验卫戍协议…";
+        if (unpacked && sec >= 12)
+        {
+            return baseCwd + " · 按 Esc 隐藏";
+        }
+        return baseCwd;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -115,15 +142,105 @@ internal sealed class StartupSplash : Form
         catch { /* Fall back to defaults if metadata resource is missing or invalid. */ }
     }
 
+    private static Bitmap LoadEmblem()
+    {
+        try
+        {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("PRTS.Emblem"))
+            {
+                if (stream == null) return null;
+                using (var temp = new Bitmap(stream))
+                {
+                    return new Bitmap(temp);
+                }
+            }
+        }
+        catch { return null; }
+    }
+
     protected override bool ShowWithoutActivation { get { return true; } }
 
-    private void DrawTagChip(Graphics g, int x, int y, string text, int state)
+    private static GraphicsPath CreateRoundedRect(RectangleF bounds, float radius)
+    {
+        var path = new GraphicsPath();
+        float d = radius * 2f;
+        if (radius <= 0.1f)
+        {
+            path.AddRectangle(bounds);
+            return path;
+        }
+        path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+        path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+        path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+        path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    private static float Lerp(float a, float b, float t)
+    {
+        return a + (b - a) * t;
+    }
+
+    private static float EaseOutCubic(float t)
+    {
+        float inv = 1f - t;
+        return 1f - inv * inv * inv;
+    }
+
+    private static void DrawTrackedCenteredText(Graphics g, string text, Font font, Brush brush, float centerX, float topY, float extraSpacing)
+    {
+        using (var fmt = (StringFormat)StringFormat.GenericTypographic.Clone())
+        {
+            fmt.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+            float totalW = 0f;
+            float[] widths = new float[text.Length];
+            for (int i = 0; i < text.Length; i++)
+            {
+                string ch = text.Substring(i, 1);
+                SizeF sz = g.MeasureString(ch, font, PointF.Empty, fmt);
+                widths[i] = sz.Width;
+                totalW += sz.Width + (i < text.Length - 1 ? extraSpacing : 0f);
+            }
+            float x = centerX - totalW * 0.5f;
+            for (int i = 0; i < text.Length; i++)
+            {
+                g.DrawString(text.Substring(i, 1), font, brush, x, topY, fmt);
+                x += widths[i] + extraSpacing;
+            }
+        }
+    }
+
+    private static void DrawAsteriskIcon(Graphics g, float cx, float cy, float radius, Color color)
+    {
+        float diag = radius * 0.72f;
+        using (var pen = new Pen(color, 1.35f))
+        {
+            pen.StartCap = LineCap.Flat;
+            pen.EndCap = LineCap.Flat;
+            g.DrawLine(pen, cx - radius, cy, cx + radius, cy);
+            g.DrawLine(pen, cx, cy - radius, cx, cy + radius);
+            g.DrawLine(pen, cx - diag, cy - diag, cx + diag, cy + diag);
+            g.DrawLine(pen, cx - diag, cy + diag, cx + diag, cy - diag);
+        }
+    }
+
+    private float DrawTagChip(Graphics g, float x, float y, string text, int state)
     {
         // state: 0 = wait, 1 = active, 2 = done
-        Size textSz = TextRenderer.MeasureText(g, text, tagFont, new Size(160, 24), TextFormatFlags.NoPadding);
-        int w = textSz.Width + 14;
-        int h = 21;
-        Rectangle r = new Rectangle(x, y, w, h);
+        Font f = state == 2 ? tagBoldFont : tagFont;
+        float textW;
+        float textH;
+        using (var fmt = (StringFormat)StringFormat.GenericTypographic.Clone())
+        {
+            SizeF sz = g.MeasureString(text, f, PointF.Empty, fmt);
+            textW = sz.Width;
+            textH = sz.Height;
+        }
+        float w = (float)Math.Ceiling(textW) + 15f;
+        float h = 21f;
+        RectangleF r = new RectangleF(x, y, w, h);
+
         Color fill;
         Color border;
         Color fg;
@@ -135,7 +252,7 @@ internal sealed class StartupSplash : Form
         }
         else if (state == 1)
         {
-            fill = Color.FromArgb(28, accentColor.R, accentColor.G, accentColor.B);
+            fill = Color.FromArgb(26, accentColor.R, accentColor.G, accentColor.B);
             border = accentColor;
             fg = accentColor;
         }
@@ -145,104 +262,308 @@ internal sealed class StartupSplash : Form
             border = Color.FromArgb(42, 53, 66);
             fg = Color.FromArgb(100, 116, 139);
         }
-        if (fill.A > 0)
+
+        using (var path = CreateRoundedRect(r, 2f))
         {
-            using (var fb = new SolidBrush(fill)) g.FillRectangle(fb, r);
+            if (fill.A > 0)
+            {
+                using (var fb = new SolidBrush(fill)) g.FillPath(fb, path);
+            }
+            using (var bp = new Pen(border, 1f)) g.DrawPath(bp, path);
         }
-        using (var bp = new Pen(border, 1f)) g.DrawRectangle(bp, r.X, r.Y, r.Width - 1, r.Height - 1);
-        TextRenderer.DrawText(g, text, tagFont, r, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+
+        using (var tb = new SolidBrush(fg))
+        using (var fmt = (StringFormat)StringFormat.GenericTypographic.Clone())
+        {
+            float tx = r.X + (r.Width - textW) * 0.5f;
+            float ty = r.Y + (r.Height - textH) * 0.5f;
+            g.DrawString(text, f, tb, tx, ty, fmt);
+        }
+        return w;
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    private void RenderRasterContent(long elapsedMs, double pct, bool ready)
     {
-        Graphics g = e.Graphics;
+        using (var g = Graphics.FromImage(rasterBuffer))
+        {
+            g.Clear(Color.Transparent);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            float centerX = rasterBuffer.Width * 0.5f;
+
+            // 1. High-DPI Direction-2 Emblem (78x78 centered at y=22)
+            if (emblem != null)
+            {
+                g.DrawImage(emblem, new RectangleF(centerX - 39f, 22f, 78f, 78f));
+            }
+
+            // 2. Centered Title + Blinking Emerald Terminal Square Cursor (900ms step)
+            using (var fmt = (StringFormat)StringFormat.GenericTypographic.Clone())
+            {
+                fmt.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+                SizeF titleSz = g.MeasureString(displayTitle, titleFont, PointF.Empty, fmt);
+                float cursorW = 8f;
+                float cursorH = 17f;
+                float gap = 7f;
+                float totalW = titleSz.Width + gap + cursorW;
+                float startX = centerX - totalW * 0.5f;
+                float titleY = 112f;
+
+                using (var tb = new SolidBrush(Color.FromArgb(248, 250, 252)))
+                {
+                    g.DrawString(displayTitle, titleFont, tb, startX, titleY, fmt);
+                }
+
+                bool cursorOn = !animate || ((elapsedMs / 450) % 2 == 0);
+                int cursorAlpha = cursorOn ? 255 : 31;
+                using (var cb = new SolidBrush(Color.FromArgb(cursorAlpha, accentColor.R, accentColor.G, accentColor.B)))
+                {
+                    g.FillRectangle(cb, startX + titleSz.Width + gap, titleY + (titleSz.Height - cursorH) * 0.5f + 1f, cursorW, cursorH);
+                }
+            }
+
+            // 3. Wide-tracked Protocol Subtitle (letter-spacing: 0.16em)
+            using (var sb = new SolidBrush(accentColor))
+            {
+                DrawTrackedCenteredText(g, protocolLine, subtitleFont, sb, centerX, 144f, 1.9f);
+            }
+
+            // 4. Scheme H CLI Self-Check Card (zero redundant progress bar)
+            RectangleF cardRect = new RectangleF(CliCard.X, CliCard.Y, CliCard.Width, CliCard.Height);
+            using (var cardPath = CreateRoundedRect(cardRect, 4f))
+            using (var cardBg = new SolidBrush(Color.FromArgb(230, 11, 16, 21)))
+            using (var cardBorder = new Pen(Color.FromArgb(97, accentColor.R, accentColor.G, accentColor.B), 1f))
+            {
+                g.FillPath(cardBg, cardPath);
+                g.DrawPath(cardBorder, cardPath);
+            }
+
+            float innerX = CliCard.X + 12f;
+            float innerRight = CliCard.Right - 12f;
+
+            // Row 1: Vector ✳ + PRTS · BOOT.log + live percentage
+            DrawAsteriskIcon(g, innerX + 5f, CliCard.Y + 17.5f, 4.4f, accentColor);
+            using (var hb = new SolidBrush(accentColor))
+            using (var fmt = (StringFormat)StringFormat.GenericTypographic.Clone())
+            {
+                g.DrawString("PRTS · BOOT.log", monoFont, hb, innerX + 14f, CliCard.Y + 10.5f, fmt);
+                string pctStr = ((int)Math.Round(pct)).ToString("00") + "%";
+                SizeF pctSz = g.MeasureString(pctStr, monoBoldFont, PointF.Empty, fmt);
+                g.DrawString(pctStr, monoBoldFont, hb, innerRight - pctSz.Width, CliCard.Y + 10.5f, fmt);
+            }
+
+            // Row 2: Live cwd status line
+            string cwd = CurrentCwdLine(elapsedMs, pct, ready);
+            using (var cwdb = new SolidBrush(Color.FromArgb(203, 213, 225)))
+            using (var fmt = new StringFormat(StringFormat.GenericTypographic))
+            {
+                fmt.Trimming = StringTrimming.EllipsisCharacter;
+                fmt.FormatFlags = StringFormatFlags.NoWrap;
+                g.DrawString(cwd, cwdFont, cwdb, new RectangleF(innerX, CliCard.Y + 33f, CliCard.Width - 24f, 20f), fmt);
+            }
+
+            // Row 3: 3 Scheme H stage tags
+            int s0 = pct >= 35.0 ? 2 : 1;
+            int s1 = pct >= 72.0 ? 2 : (pct >= 35.0 ? 1 : 0);
+            int s2 = ready ? 2 : (pct >= 72.0 ? 1 : 0);
+            float tx = innerX;
+            float ty = CliCard.Y + 61f;
+            tx += DrawTagChip(g, tx, ty, "协议校验", s0) + 6f;
+            tx += DrawTagChip(g, tx, ty, "索引挂载", s1) + 6f;
+            DrawTagChip(g, tx, ty, "内核就绪", s2);
+        }
+    }
+
+    private static void DrawBitmapAdjusted(Graphics g, Bitmap bmp, RectangleF dest, float brightness, float alpha)
+    {
+        if (alpha <= 0.004f || dest.Width <= 0.5f || dest.Height <= 0.5f) return;
+        float[][] matrixItems = new float[][]
+        {
+            new float[] { brightness, 0f, 0f, 0f, 0f },
+            new float[] { 0f, brightness, 0f, 0f, 0f },
+            new float[] { 0f, 0f, brightness, 0f, 0f },
+            new float[] { 0f, 0f, 0f, alpha, 0f },
+            new float[] { 0f, 0f, 0f, 0f, 1f },
+        };
+        using (var attrs = new ImageAttributes())
+        {
+            attrs.SetColorMatrix(new ColorMatrix(matrixItems), ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+            PointF[] destPts = new PointF[]
+            {
+                new PointF(dest.Left, dest.Top),
+                new PointF(dest.Right, dest.Top),
+                new PointF(dest.Left, dest.Bottom),
+            };
+            g.DrawImage(bmp, destPts, new RectangleF(0, 0, bmp.Width, bmp.Height), GraphicsUnit.Pixel, attrs);
+        }
+    }
+
+    private void DrawCornerCrosshairs(Graphics g, bool ready)
+    {
+        int w = ClientSize.Width;
+        int h = ClientSize.Height;
+        int[][] pts = new int[][]
+        {
+            new int[] { 18, 18 },
+            new int[] { w - 19, 18 },
+            new int[] { 18, h - 19 },
+            new int[] { w - 19, h - 19 },
+        };
+
+        for (int i = 0; i < pts.Length; i++)
+        {
+            int kx = pts[i][0];
+            int ky = pts[i][1];
+            if (ready)
+            {
+                // Emerald phosphor glow matching CSS text-shadow: 0 0 8px rgba(0,229,153,0.9)
+                using (var glowOuter = new Pen(Color.FromArgb(52, accentColor.R, accentColor.G, accentColor.B), 7f))
+                using (var glowInner = new Pen(Color.FromArgb(120, accentColor.R, accentColor.G, accentColor.B), 3.5f))
+                {
+                    glowOuter.StartCap = LineCap.Round;
+                    glowOuter.EndCap = LineCap.Round;
+                    glowInner.StartCap = LineCap.Round;
+                    glowInner.EndCap = LineCap.Round;
+                    g.DrawLine(glowOuter, kx - 5, ky, kx + 5, ky);
+                    g.DrawLine(glowOuter, kx, ky - 5, kx, ky + 5);
+                    g.DrawLine(glowInner, kx - 4.5f, ky, kx + 4.5f, ky);
+                    g.DrawLine(glowInner, kx, ky - 4.5f, kx, ky + 4.5f);
+                }
+            }
+            Color stroke = ready ? accentHighlight : Color.FromArgb(199, accentColor.R, accentColor.G, accentColor.B);
+            using (var pen = new Pen(stroke, 1.4f))
+            {
+                g.DrawLine(pen, kx - 4.5f, ky, kx + 4.5f, ky);
+                g.DrawLine(pen, kx, ky - 4.5f, kx, ky + 4.5f);
+            }
+        }
+    }
+
+    private void DrawCrtBeam(Graphics g, long elapsedMs)
+    {
+        if (!animate || elapsedMs >= BeamDurationMs) return;
+        float p = (float)(elapsedMs / BeamDurationMs);
+        float scaleX;
+        float scaleY;
+        float opacity;
+        if (p < 0.18f)
+        {
+            float u = EaseOutCubic(p / 0.18f);
+            scaleX = Lerp(0.05f, 1.02f, u);
+            scaleY = Lerp(0.4f, 1.0f, u);
+            opacity = Lerp(0.0f, 1.0f, u);
+        }
+        else if (p < 0.52f)
+        {
+            float u = (p - 0.18f) / 0.34f;
+            scaleX = Lerp(1.02f, 1.0f, u);
+            scaleY = Lerp(1.0f, 18.0f, u);
+            opacity = Lerp(1.0f, 0.9f, u);
+        }
+        else
+        {
+            float u = (p - 0.52f) / 0.48f;
+            scaleX = 1.0f;
+            scaleY = Lerp(18.0f, 28.0f, u);
+            opacity = Lerp(0.9f, 0.0f, u);
+        }
+
+        if (opacity <= 0.01f) return;
+
+        float beamW = Math.Max(12f, ClientSize.Width * scaleX);
+        float beamX = (ClientSize.Width - beamW) * 0.5f;
+        float centerY = ClientSize.Height * 0.5f;
+        float coreH = Math.Max(2f, 3.0f * scaleY);
+
+        // 4 concentric glow passes replicating CSS box-shadow: 0 0 18px 4px rgba(0,229,153,0.65)
+        float[] heights = new float[] { coreH + 34f, coreH + 16f, coreH, Math.Max(1.5f, coreH * 0.32f) };
+        float[] alphaScales = new float[] { 0.14f, 0.30f, 0.85f, 0.95f };
+        bool[] whiteHot = new bool[] { false, false, true, true };
+
+        for (int i = 0; i < heights.Length; i++)
+        {
+            float bh = heights[i];
+            int a = (int)Math.Max(0, Math.Min(255, Math.Round(255f * opacity * alphaScales[i])));
+            if (a <= 1) continue;
+            RectangleF rect = new RectangleF(beamX, centerY - bh * 0.5f, beamW, bh);
+            using (var lg = new LinearGradientBrush(rect, Color.Transparent, Color.Transparent, LinearGradientMode.Horizontal))
+            {
+                ColorBlend cb = new ColorBlend();
+                cb.Positions = new float[] { 0f, 0.12f, 0.5f, 0.88f, 1f };
+                Color mid = whiteHot[i] ? Color.FromArgb(Math.Min(255, a + 24), 209, 250, 229) : Color.FromArgb(a, accentColor);
+                cb.Colors = new Color[]
+                {
+                    Color.FromArgb(0, accentColor),
+                    Color.FromArgb(a, accentColor),
+                    mid,
+                    Color.FromArgb(a, accentColor),
+                    Color.FromArgb(0, accentColor),
+                };
+                lg.InterpolationColors = cb;
+                g.FillRectangle(lg, rect);
+            }
+        }
+    }
+
+    private void ComposeFullFrame(Graphics g, long elapsedMs)
+    {
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        long elapsedMs = clock.ElapsedMilliseconds;
-        int pct = ComputePercent(elapsedMs);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
 
-        // 1. Base Scheme H artwork (grid + phosphor bloom + corners + Direction-2 emblem + protocol line)
-        g.DrawImage(artwork, ClientRectangle, 0, 0, artwork.Width, artwork.Height, GraphicsUnit.Pixel);
+        double pct = ComputePercent(elapsedMs);
+        bool ready = pct >= 99.9;
 
-        // 2. Centered Title + Blinking Emerald Terminal Square Cursor (900ms step blink)
-        Size titleSz = TextRenderer.MeasureText(g, displayTitle, titleFont, TitleBand.Size, TextFormatFlags.NoPadding);
-        int cursorW = 8;
-        int cursorH = 16;
-        int cursorGap = 6;
-        int totalW = titleSz.Width + cursorGap + cursorW;
-        int startX = (ClientSize.Width - totalW) / 2;
-        int titleY = TitleBand.Y + (TitleBand.Height - titleSz.Height) / 2;
-        TextRenderer.DrawText(
-            g,
-            displayTitle,
-            titleFont,
-            new Point(startX, titleY),
-            Color.FromArgb(248, 250, 252),
-            TextFormatFlags.NoPadding
-        );
-        bool cursorOn = !animate || ((elapsedMs / 450) % 2 == 0);
-        using (var cb = new SolidBrush(Color.FromArgb(cursorOn ? 255 : 34, accentColor.R, accentColor.G, accentColor.B)))
+        // 1. Pure Scheme H backdrop (grid + radial phosphor bloom + 2px mint left stripe)
+        g.DrawImage(backdrop, 0, 0, ClientSize.Width, ClientSize.Height);
+
+        // 2. Render foreground into offscreen rasterBuffer & apply prtsCrtRaster vertical unfold
+        RenderRasterContent(elapsedMs, pct, ready);
+        float rasterScaleY = 1.0f;
+        float rasterOpacity = 1.0f;
+        float rasterBrightness = 1.0f;
+        if (animate && elapsedMs < RasterDurationMs)
         {
-            g.FillRectangle(cb, startX + titleSz.Width + cursorGap, titleY + (titleSz.Height - cursorH) / 2 + 1, cursorW, cursorH);
+            float p = (float)(elapsedMs / RasterDurationMs);
+            if (p < 0.35f)
+            {
+                float u = p / 0.35f;
+                rasterScaleY = Lerp(0.02f, 0.06f, u);
+                rasterOpacity = Lerp(0.08f, 0.65f, u);
+                rasterBrightness = Lerp(2.2f, 1.8f, u);
+            }
+            else if (p < 0.70f)
+            {
+                float u = EaseOutCubic((p - 0.35f) / 0.35f);
+                rasterScaleY = Lerp(0.06f, 1.01f, u);
+                rasterOpacity = Lerp(0.65f, 1.0f, u);
+                rasterBrightness = Lerp(1.8f, 1.15f, u);
+            }
+            else
+            {
+                float u = (p - 0.70f) / 0.30f;
+                rasterScaleY = Lerp(1.01f, 1.0f, u);
+                rasterOpacity = 1.0f;
+                rasterBrightness = Lerp(1.15f, 1.0f, u);
+            }
         }
 
-        // 3. Scheme H Compact CLI Card: PRTS · BOOT.log + cwd status + 3 stage chips
-        using (var cardBg = new SolidBrush(Color.FromArgb(232, 11, 16, 21)))
-        using (var cardBorder = new Pen(Color.FromArgb(108, accentColor.R, accentColor.G, accentColor.B), 1f))
+        float destH = Math.Max(4f, ClientSize.Height * rasterScaleY);
+        float destY = (ClientSize.Height - destH) * 0.5f;
+        RectangleF rasterDest = new RectangleF(0f, destY, ClientSize.Width, destH);
+        if (rasterScaleY == 1.0f && rasterOpacity == 1.0f && rasterBrightness == 1.0f)
         {
-            g.FillRectangle(cardBg, CliCard);
-            g.DrawRectangle(cardBorder, CliCard.X, CliCard.Y, CliCard.Width - 1, CliCard.Height - 1);
+            g.DrawImage(rasterBuffer, 0, 0);
+        }
+        else
+        {
+            DrawBitmapAdjusted(g, rasterBuffer, rasterDest, rasterBrightness, rasterOpacity);
         }
 
-        // Row 1: header + percentage
-        int innerX = CliCard.X + 12;
-        int innerW = CliCard.Width - 24;
-        TextRenderer.DrawText(
-            g,
-            "◆ PRTS · BOOT.log",
-            monoBoldFont,
-            new Rectangle(innerX, CliCard.Y + 10, innerW - 48, 18),
-            accentColor,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding
-        );
-        TextRenderer.DrawText(
-            g,
-            pct.ToString("00") + "%",
-            monoBoldFont,
-            new Rectangle(innerX + innerW - 48, CliCard.Y + 10, 48, 18),
-            accentColor,
-            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding
-        );
-
-        // Row 2: live status cwd line
-        TextRenderer.DrawText(
-            g,
-            CurrentStatusLine(elapsedMs, pct),
-            statusFont,
-            new Rectangle(innerX, CliCard.Y + 34, innerW, 20),
-            Color.FromArgb(203, 213, 225),
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding
-        );
-
-        // Row 3: 3 authentic Scheme H stage tags
-        int s0 = (pct >= 35 || unpacked) ? 2 : 1;
-        int s1 = unpacked ? 2 : (pct >= 35 ? 1 : 0);
-        int s2 = unpacked ? 1 : 0;
-        int tagY = CliCard.Y + 64;
-        DrawTagChip(g, innerX, tagY, "协议校验", s0);
-        DrawTagChip(g, innerX + 74, tagY, "索引挂载", s1);
-        DrawTagChip(g, innerX + 148, tagY, "内核就绪", s2);
-
-        // Subtle thin emerald progress accent at bottom edge of CLI card
-        int barW = Math.Max(4, (int)Math.Round(CliCard.Width * (pct / 100.0)));
-        using (var tb = new SolidBrush(Color.FromArgb(40, accentColor.R, accentColor.G, accentColor.B)))
-        using (var fb = new SolidBrush(accentColor))
-        {
-            g.FillRectangle(tb, CliCard.X + 1, CliCard.Bottom - 3, CliCard.Width - 2, 2);
-            g.FillRectangle(fb, CliCard.X + 1, CliCard.Bottom - 3, Math.Min(CliCard.Width - 2, barW), 2);
-        }
-
-        // 4. Subtle CRT Scanlines overlay (1px dark band every 3px)
-        using (var scanBrush = new SolidBrush(Color.FromArgb(46, 0, 0, 0)))
+        // 3. CRT Scanlines (rgba(0,0,0,0.28) 1px every 3px)
+        using (var scanBrush = new SolidBrush(Color.FromArgb(71, 0, 0, 0)))
         {
             for (int sy = 0; sy < ClientSize.Height; sy += 3)
             {
@@ -250,53 +571,77 @@ internal sealed class StartupSplash : Form
             }
         }
 
-        // 5. Scheme H CRT Wake Horizontal Beam Flash (first 660ms)
-        if (animate && elapsedMs < 660)
+        // 4. Four Tactical Corner Crosshairs (glow #A7F3D0 when ready)
+        DrawCornerCrosshairs(g, ready);
+
+        // 5. CRT Wake Horizontal Laser Beam
+        DrawCrtBeam(g, elapsedMs);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        long elapsedMs = forcedElapsedMs.HasValue ? forcedElapsedMs.Value : clock.ElapsedMilliseconds;
+        Graphics g = e.Graphics;
+
+        if (exiting && animate && exitStartMs >= 0)
         {
-            double p = elapsedMs / 660.0;
-            double scaleX = p < 0.22 ? (0.08 + (p / 0.22) * 0.94) : 1.0;
-            int beamW = Math.Max(8, (int)(ClientSize.Width * scaleX));
-            int beamX = (ClientSize.Width - beamW) / 2;
-            int beamH;
-            int alpha;
-            if (p < 0.22)
+            double exitAge = elapsedMs - exitStartMs;
+            if (exitAge > ReadyHoldMs)
             {
-                beamH = 3;
-                alpha = (int)(255 * (p / 0.22));
-            }
-            else if (p < 0.56)
-            {
-                double t = (p - 0.22) / 0.34;
-                beamH = 3 + (int)(t * 48);
-                alpha = (int)(235 - t * 65);
-            }
-            else
-            {
-                double t = (p - 0.56) / 0.44;
-                beamH = 51 + (int)(t * 36);
-                alpha = Math.Max(0, (int)(170 * (1.0 - t)));
-            }
-            int beamY = (ClientSize.Height - beamH) / 2;
-            if (alpha > 0 && beamW > 0 && beamH > 0)
-            {
-                Rectangle br = new Rectangle(beamX, beamY, beamW, beamH);
-                using (var lg = new LinearGradientBrush(br, Color.Transparent, Color.Transparent, LinearGradientMode.Horizontal))
+                float u = (float)Math.Max(0.0, Math.Min(1.0, (exitAge - ReadyHoldMs) / ExitCollapseMs));
+                float ease = u * u * u;
+                using (var fg = Graphics.FromImage(frameBuffer))
                 {
-                    ColorBlend cb = new ColorBlend();
-                    cb.Positions = new float[] { 0f, 0.14f, 0.5f, 0.86f, 1f };
-                    cb.Colors = new Color[]
-                    {
-                        Color.FromArgb(0, accentColor),
-                        Color.FromArgb(alpha, accentColor),
-                        Color.FromArgb(Math.Min(255, alpha + 30), 209, 250, 229),
-                        Color.FromArgb(alpha, accentColor),
-                        Color.FromArgb(0, accentColor)
-                    };
-                    lg.InterpolationColors = cb;
-                    g.FillRectangle(lg, br);
+                    ComposeFullFrame(fg, elapsedMs);
                 }
+                g.Clear(Color.FromArgb(13, 18, 23));
+                float sx = Lerp(1.0f, 1.04f, ease);
+                float sy = Lerp(1.0f, 0.02f, ease);
+                float br = Lerp(1.0f, 2.0f, ease);
+                float op = Lerp(1.0f, 0.0f, ease);
+                float dw = ClientSize.Width * sx;
+                float dh = Math.Max(3f, ClientSize.Height * sy);
+                RectangleF dest = new RectangleF((ClientSize.Width - dw) * 0.5f, (ClientSize.Height - dh) * 0.5f, dw, dh);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                DrawBitmapAdjusted(g, frameBuffer, dest, br, op);
+                // Glowing mint-white horizontal phosphor pinch line as CRT collapses shut
+                if (u > 0.35f)
+                {
+                    float pinch = (u - 0.35f) / 0.65f;
+                    int flashAlpha = (int)Math.Round(225f * (float)Math.Sin(pinch * Math.PI));
+                    if (flashAlpha > 2)
+                    {
+                        float cy = ClientSize.Height * 0.5f;
+                        float[] hs = new float[] { 16f, 6f, 2.5f };
+                        float[] sc = new float[] { 0.25f, 0.65f, 1.0f };
+                        for (int i = 0; i < hs.Length; i++)
+                        {
+                            int a = (int)Math.Max(0, Math.Min(255, Math.Round(flashAlpha * sc[i])));
+                            if (a <= 1) continue;
+                            RectangleF sr = new RectangleF(0, cy - hs[i] * 0.5f, ClientSize.Width, hs[i]);
+                            using (var lg = new LinearGradientBrush(sr, Color.Transparent, Color.Transparent, LinearGradientMode.Horizontal))
+                            {
+                                ColorBlend cb = new ColorBlend();
+                                cb.Positions = new float[] { 0f, 0.1f, 0.5f, 0.9f, 1f };
+                                cb.Colors = new Color[]
+                                {
+                                    Color.FromArgb(0, accentColor),
+                                    Color.FromArgb(a, accentColor),
+                                    Color.FromArgb(Math.Min(255, a + 20), 209, 250, 229),
+                                    Color.FromArgb(a, accentColor),
+                                    Color.FromArgb(0, accentColor),
+                                };
+                                lg.InterpolationColors = cb;
+                                g.FillRectangle(lg, sr);
+                            }
+                        }
+                    }
+                }
+                return;
             }
         }
+
+        ComposeFullFrame(g, elapsedMs);
     }
 
     protected override void Dispose(bool disposing)
@@ -304,10 +649,15 @@ internal sealed class StartupSplash : Form
         if (disposing)
         {
             titleFont.Dispose();
+            subtitleFont.Dispose();
             monoFont.Dispose();
             monoBoldFont.Dispose();
-            statusFont.Dispose();
+            cwdFont.Dispose();
             tagFont.Dispose();
+            tagBoldFont.Dispose();
+            if (emblem != null) emblem.Dispose();
+            rasterBuffer.Dispose();
+            frameBuffer.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -336,12 +686,29 @@ internal sealed class StartupSplash : Form
             {
                 if (launcher.HasExited || done.WaitOne(0)) return 0;
                 Application.EnableVisualStyles();
-                using (var splash = new StartupSplash(bitmap, title, accent, isTelemetry, launcher))
-                using (var timer = new System.Windows.Forms.Timer { Interval = 33 })
+                Bitmap emblem = LoadEmblem();
+                using (var splash = new StartupSplash(bitmap, emblem, title, accent, isTelemetry, launcher))
+                using (var timer = new System.Windows.Forms.Timer { Interval = 16 })
                 {
                     timer.Tick += delegate
                     {
-                        if (done.WaitOne(0) || launcher.HasExited)
+                        long nowMs = splash.clock.ElapsedMilliseconds;
+                        if (launcher.HasExited)
+                        {
+                            splash.Close();
+                            return;
+                        }
+                        if (!splash.exiting && done.WaitOne(0))
+                        {
+                            if (!splash.animate)
+                            {
+                                splash.Close();
+                                return;
+                            }
+                            splash.exiting = true;
+                            splash.exitStartMs = nowMs;
+                        }
+                        if (splash.exiting && splash.exitStartMs >= 0 && (nowMs - splash.exitStartMs) >= (ReadyHoldMs + ExitCollapseMs))
                         {
                             splash.Close();
                             return;

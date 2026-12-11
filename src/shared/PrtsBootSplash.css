@@ -1,0 +1,253 @@
+/* 青逝痕 Tenkinoko 制作 */
+/* 方案 H：CRT 光束唤醒 + 光栅展开 + PRTS · BOOT.log 终端自检卡 + CRT 水平收束退场 */
+
+.prts-boot {
+  --prts-mint: #00e599;
+  --prts-mint-hi: #a7f3d0;
+  --prts-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, ui-monospace, monospace;
+
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 32px;
+  overflow: hidden;
+  border-left: 2px solid var(--prts-mint);
+  background-color: #0d1217;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: #f8fafc;
+  font-family: "MiSans", "MiSans VF", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  user-select: none;
+  transition: transform 0.22s cubic-bezier(0.4, 0, 1, 1), opacity 0.22s ease, filter 0.22s ease;
+}
+
+.prts-boot.is-exiting {
+  opacity: 0;
+  transform: scaleY(0.02) scaleX(1.04);
+  filter: brightness(2);
+  pointer-events: none;
+}
+
+.prts-boot__scanlines {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.28) 0 1px,
+    transparent 1px 3px
+  );
+}
+
+.prts-boot__bloom {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 75% 70% at 50% 48%,
+    rgba(0, 229, 153, 0.12),
+    rgba(0, 229, 153, 0.03) 58%,
+    transparent
+  );
+}
+
+.prts-boot__beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 3px;
+  z-index: 30;
+  pointer-events: none;
+  transform: translateY(-50%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--prts-mint) 12%,
+    #d1fae5 50%,
+    var(--prts-mint) 88%,
+    transparent 100%
+  );
+  box-shadow: 0 0 18px 4px rgba(0, 229, 153, 0.65);
+  animation: prts-crt-beam 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.prts-boot__corner {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  font-family: var(--prts-mono);
+  font-size: 14px;
+  line-height: 1;
+  color: rgba(0, 229, 153, 0.78);
+  transition: color 0.2s ease, text-shadow 0.2s ease;
+}
+
+.prts-boot__corner--tl { top: 12px; left: 14px; }
+.prts-boot__corner--tr { top: 12px; right: 14px; }
+.prts-boot__corner--bl { bottom: 12px; left: 14px; }
+.prts-boot__corner--br { bottom: 12px; right: 14px; }
+
+.prts-boot.is-ready .prts-boot__corner {
+  color: var(--prts-mint-hi);
+  text-shadow: 0 0 8px rgba(0, 229, 153, 0.9);
+}
+
+.prts-boot__raster {
+  position: relative;
+  z-index: 15;
+  width: 100%;
+  max-width: 380px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: prts-crt-raster 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.prts-boot__emblem {
+  width: 78px;
+  height: 78px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.prts-boot__title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+}
+
+.prts-boot__cursor {
+  display: inline-block;
+  width: 8px;
+  height: 17px;
+  background: var(--prts-mint);
+  animation: prts-blink 0.9s step-end infinite;
+}
+
+.prts-boot__subtitle {
+  margin: 4px 0 0;
+  font-family: var(--prts-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--prts-mint);
+}
+
+.prts-boot__card {
+  width: 100%;
+  margin-top: 20px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 229, 153, 0.38);
+  background: rgba(11, 16, 21, 0.9);
+  text-align: left;
+  font-family: var(--prts-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.prts-boot__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--prts-mint);
+}
+
+.prts-boot__pct {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.prts-boot__cwd {
+  margin-top: 5px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prts-boot__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.prts-boot__tag {
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1px solid #2a3542;
+  color: #64748b;
+  font-family: "MiSans", "MiSans VF", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.4;
+  transition: all 0.18s ease;
+}
+
+.prts-boot__tag.is-active {
+  border-color: var(--prts-mint);
+  color: var(--prts-mint);
+  background: rgba(0, 229, 153, 0.1);
+}
+
+.prts-boot__tag.is-done {
+  border-color: var(--prts-mint);
+  color: #0b1115;
+  background: var(--prts-mint);
+  font-weight: 600;
+}
+
+@media (max-width: 420px) {
+  .prts-boot {
+    padding: 20px 18px;
+  }
+  .prts-boot__title {
+    font-size: 19px;
+  }
+  .prts-boot__subtitle {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+  }
+}
+
+@keyframes prts-crt-beam {
+  0%   { opacity: 0; transform: translateY(-50%) scaleX(0.05) scaleY(0.4); }
+  18%  { opacity: 1; transform: translateY(-50%) scaleX(1.02) scaleY(1); }
+  52%  { opacity: 0.9; transform: translateY(-50%) scaleX(1) scaleY(18); }
+  100% { opacity: 0; transform: translateY(-50%) scaleX(1) scaleY(28); }
+}
+
+@keyframes prts-crt-raster {
+  0%   { opacity: 0.08; transform: scaleY(0.02); filter: brightness(2.2); }
+  35%  { opacity: 0.65; transform: scaleY(0.06); filter: brightness(1.8); }
+  70%  { opacity: 1; transform: scaleY(1.01); filter: brightness(1.15); }
+  100% { opacity: 1; transform: scaleY(1); filter: brightness(1); }
+}
+
+@keyframes prts-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.12; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prts-boot__beam, .prts-boot__raster, .prts-boot__cursor {
+    animation: none !important;
+  }
+}

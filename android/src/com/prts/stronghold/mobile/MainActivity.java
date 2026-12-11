@@ -110,7 +110,7 @@ public class MainActivity extends Activity {
     private void prepareRoot() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xff0b0d2c);
+        root.setBackgroundColor(0xff0d1217);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
@@ -402,7 +402,7 @@ public class MainActivity extends Activity {
     private void showGuide() {
         prepareRoot();
         LinearLayout controls = new LinearLayout(this);
-        controls.setBackgroundColor(0xff0b0d2c);
+        controls.setBackgroundColor(0xff0d1217);
         controls.setPadding(dp(8), dp(4), dp(8), dp(4));
         Button back = new Button(this);
         back.setText("← 主页");

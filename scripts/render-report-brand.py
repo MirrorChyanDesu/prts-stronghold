@@ -1,12 +1,11 @@
 # 青逝痕 Tenkinoko 制作
 """Regenerate Stronghold & Stronghold[Lite] launcher/ICO/splash assets from master SVGs (PyMuPDF + Pillow)."""
 import io
-import os
 import shutil
 from pathlib import Path
 
 import pymupdf
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 SIZES = (16, 24, 32, 48, 64, 128, 256)
@@ -25,23 +24,25 @@ def rasterize_svg(svg_path: Path, scale: float = 2.0) -> Image.Image:
         return Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGBA")
 
 
-def render_splash(icon: Image.Image, subtitle: str, out_path: Path) -> None:
+def render_splash(icon: Image.Image, out_path: Path, emblem_path: Path) -> None:
     width, height = 480, 320
-    # Scheme H base: #0D1217 + subtle 20px grid + soft emerald phosphor radial bloom
+    # Scheme H pure backdrop: #0D1217 + 20px subtle grid + radial emerald phosphor bloom + left 2px accent.
+    # Emblem, title, protocol line, corners, CLI card, CRT beam & raster unfold are dynamically composited at 60fps
+    # by scripts/windows-splash.cs so the entire foreground participates in CRT vertical raster wake & exit collapse.
     base = Image.new("RGBA", (width, height), (13, 18, 23, 255))
     grid = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     gdraw = ImageDraw.Draw(grid)
     for x in range(0, width, 20):
-        gdraw.line((x, 0, x, height), fill=(255, 255, 255, 7), width=1)
+        gdraw.line((x, 0, x, height), fill=(255, 255, 255, 6), width=1)
     for y in range(0, height, 20):
-        gdraw.line((0, y, width, y), fill=(255, 255, 255, 7), width=1)
+        gdraw.line((0, y, width, y), fill=(255, 255, 255, 6), width=1)
     base = Image.alpha_composite(base, grid)
 
-    # Radial phosphor bloom centered behind emblem/title
+    # Radial phosphor bloom matching CSS: radial-gradient(ellipse 75% 70% at 50% 48%, rgba(0,229,153,0.12), 0.03 58%, transparent)
     bloom = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     bpx = bloom.load()
-    cx, cy = width * 0.5, height * 0.44
-    rx, ry = width * 0.42, height * 0.42
+    cx, cy = width * 0.5, height * 0.48
+    rx, ry = width * 0.75 * 0.5, height * 0.70 * 0.5
     for py in range(height):
         dy = (py - cy) / ry
         dy2 = dy * dy
@@ -51,36 +52,26 @@ def render_splash(icon: Image.Image, subtitle: str, out_path: Path) -> None:
             dx = (px - cx) / rx
             d2 = dx * dx + dy2
             if d2 < 1.0:
-                falloff = (1.0 - d2) ** 2
-                alpha = int(round(30 * falloff))
+                dist = d2 ** 0.5
+                if dist <= 0.58:
+                    t = dist / 0.58
+                    alpha_f = 0.12 + (0.03 - 0.12) * t
+                else:
+                    t = (dist - 0.58) / 0.42
+                    alpha_f = 0.03 * (1.0 - t)
+                alpha = int(round(255 * alpha_f))
                 if alpha > 0:
                     bpx[px, py] = (0, 229, 153, alpha)
     base = Image.alpha_composite(base, bloom)
 
-    # Subtle 1px outer frame + 2px left emerald accent + 4 corner crosshairs
+    # 1px outer frame (#1F2937) + 2px left mint border (#00E599)
     draw = ImageDraw.Draw(base)
     draw.rectangle((0, 0, width - 1, height - 1), outline=(31, 41, 55, 255), width=1)
-    draw.rectangle((0, 0, 2, height - 1), fill=(0, 229, 153, 255))
-    for kx, ky in ((18, 18), (width - 19, 18), (18, height - 19), (width - 19, height - 19)):
-        draw.line((kx - 4, ky, kx + 4, ky), fill=(0, 229, 153, 205), width=1)
-        draw.line((kx, ky - 4, kx, ky + 4), fill=(0, 229, 153, 205), width=1)
-
-    # Centered Direction-2 icon (76x76)
-    mark = resized(icon, 76)
-    base.paste(mark, ((width - 76) // 2, 24), mark)
-
-    # Protocol subtitle (title + blinking cursor + BOOT.log CLI card are dynamically painted by windows-splash.cs;
-    # ZERO static progress bar baked into BMP!)
-    fonts = Path(os.environ["WINDIR"]) / "Fonts"
-    draw.text(
-        (width // 2, 154),
-        subtitle,
-        font=ImageFont.truetype(str(fonts / "consola.ttf"), 13),
-        anchor="mm",
-        fill=(0, 229, 153, 255),
-    )
+    draw.rectangle((0, 0, 1, height - 1), fill=(0, 229, 153, 255))
 
     base.convert("RGB").save(out_path)
+    # High-DPI 2x transparent emblem PNG for crisp CRT raster compositing in windows-splash.cs
+    resized(icon, 156).save(emblem_path)
 
 
 def render_stronghold() -> None:
@@ -92,7 +83,7 @@ def render_stronghold() -> None:
     icon = rasterize_svg(source, scale=2.0)
     sizes = [(side, side) for side in SIZES]
     resized(icon, 256).save(branding / "app.ico", sizes=sizes)
-    render_splash(icon, "STRONGHOLD PROTOCOL // TERMINAL", branding / "startup.bmp")
+    render_splash(icon, branding / "startup.bmp", branding / "emblem.png")
 
 
 def render_telemetry() -> None:
@@ -145,7 +136,7 @@ def render_telemetry() -> None:
         encoding="utf-8",
     )
 
-    render_splash(icon, "STRONGHOLD PROTOCOL // LITE", branding / "startup.bmp")
+    render_splash(icon, branding / "startup.bmp", branding / "emblem.png")
 
 
 def render() -> None:

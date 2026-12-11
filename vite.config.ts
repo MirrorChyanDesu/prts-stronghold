@@ -132,7 +132,6 @@ function productFlavorPlugin(product: ProductManifest, mode: string): Plugin {
         .replaceAll('__PRODUCT_DESCRIPTION__', product.description)
         .replaceAll('__PRODUCT_STARTUP_HEADING__', product.startupHeading)
         .replaceAll('__PRODUCT_PROTOCOL_LINE__', isLite ? 'STRONGHOLD PROTOCOL // LITE' : 'STRONGHOLD PROTOCOL // TERMINAL')
-        .replaceAll('__PRODUCT_CWD__', isLite ? '~/stronghold/lite' : '~/stronghold/terminal')
         .replaceAll('__PRODUCT_FAVICON__', product.faviconFile);
     },
     configureServer(server) {

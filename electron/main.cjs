@@ -345,7 +345,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     show: false,
     autoHideMenuBar: true,
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' } : {}),
-    backgroundColor: '#090B0F',
+    backgroundColor: '#0D1217',
     icon: brandingAssetPath(app, product, 'app.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -1081,6 +1081,9 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     if (!mainWindowShown) {
       mainWindowShown = true;
       if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.webContents.executeJavaScript(
+        "window.__PRTS_WINDOW_SHOWN_AT__ = performance.now(); window.dispatchEvent(new Event('prts-window-shown'));"
+      ).catch(() => {});
       battleReports?.start();
     } else if (!mainWindow.isVisible()) {
       mainWindow.show();

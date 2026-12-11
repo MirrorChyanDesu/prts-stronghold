@@ -4,6 +4,7 @@ import {createRoot} from 'react-dom/client';
 import {AppErrorBoundary} from './components/AppErrorBoundary';
 import {initDesktopTheme} from './desktop/desktopTheme';
 import {initFontScale} from './shared/fontScale';
+import {BootSplashGate} from './shared/PrtsBootSplash';
 import './index.css';
 import './shared/fontScale.css';
 
@@ -28,15 +29,24 @@ const isWebCompanion =
     || searchParams.get('companion') === '1'
     || (!window.electronAPI && !window.PRTSLan && searchParams.has('pin'))
   );
+const skipBootSplash =
+  isHud
+  || isGameOverlay
+  || searchParams.get('no-splash') === '1'
+  || searchParams.has('mumu-demo')
+  || searchParams.has('battle-demo')
+  || searchParams.has('lite-demo');
 if (isHud || isGameOverlay) {
   document.documentElement.classList.add('prts-hud-transparent');
   if (isGameOverlay) {
     document.documentElement.classList.add('prts-game-overlay');
-    document.getElementById('app-startup')?.remove();
   }
+  document.getElementById('app-startup')?.remove();
   document.documentElement.style.background = 'transparent';
   document.body.classList.remove('bg-[#0B0E14]');
   document.body.style.background = 'transparent';
+} else if (skipBootSplash) {
+  document.getElementById('app-startup')?.remove();
 }
 initFontScale();
 const mobile =
@@ -66,18 +76,24 @@ if (!isGameOverlay && (desktopUpdates || mobileUpdates)) {
 
 function mountWithGuard(
   element: React.ReactNode,
-  options?: boolean | { compact?: boolean; silentOnError?: boolean },
+  options?: boolean | { compact?: boolean; silentOnError?: boolean; withBootSplash?: boolean },
 ) {
   const compact = typeof options === 'boolean' ? options : Boolean(options?.compact);
   const silentOnError = typeof options === 'object' && Boolean(options?.silentOnError);
-  root.render(
+  const withBootSplash = typeof options === 'object' && Boolean(options?.withBootSplash) && !skipBootSplash;
+  if (!withBootSplash) {
+    document.getElementById('app-startup')?.remove();
+  }
+  const guarded = (
     <AppErrorBoundary compact={compact} silentOnError={silentOnError}>
       {element}
-    </AppErrorBoundary>,
+    </AppErrorBoundary>
   );
+  root.render(withBootSplash ? <BootSplashGate>{guarded}</BootSplashGate> : guarded);
 }
 
 function mountLoadFailure(err: unknown) {
+  document.getElementById('app-startup')?.remove();
   if (isGameOverlay) {
     console.error('[PRTS GameOverlay] Failed to load overlay module:', err);
     root.render(null);
@@ -108,7 +124,7 @@ if (isGameOverlay) {
     .catch(mountLoadFailure);
 } else if (isWebCompanion) {
   void import('./mobile/WebCompanionApp')
-    .then(({ default: WebCompanionApp }) => mountWithGuard(<WebCompanionApp />))
+    .then(({ default: WebCompanionApp }) => mountWithGuard(<WebCompanionApp />, { withBootSplash: true }))
     .catch(mountLoadFailure);
 } else if (isHud) {
   const hudDemoKey = import.meta.env.DEV ? searchParams.get('hud-demo') : null;
@@ -147,19 +163,19 @@ if (isGameOverlay) {
 } else if (__PRODUCT_MODE__ === 'telemetry') {
   if (import.meta.env.MODE === 'android' || mobile) {
     void import('./mobile/TelemetryMobileApp')
-      .then(({default: TelemetryMobileApp}) => mountWithGuard(<TelemetryMobileApp />))
+      .then(({default: TelemetryMobileApp}) => mountWithGuard(<TelemetryMobileApp />, { withBootSplash: true }))
       .catch(mountLoadFailure);
   } else {
     void import('./desktop/TelemetryApp')
-      .then(({default: TelemetryApp}) => mountWithGuard(<TelemetryApp />))
+      .then(({default: TelemetryApp}) => mountWithGuard(<TelemetryApp />, { withBootSplash: true }))
       .catch(mountLoadFailure);
   }
 } else if (import.meta.env.MODE === 'android' || mobile) {
   void import('./mobile/MobileApp')
-    .then(({default: MobileApp}) => mountWithGuard(<MobileApp />))
+    .then(({default: MobileApp}) => mountWithGuard(<MobileApp />, { withBootSplash: true }))
     .catch(mountLoadFailure);
 } else {
   void import('./App')
-    .then(({default: App}) => mountWithGuard(<App />))
+    .then(({default: App}) => mountWithGuard(<App />, { withBootSplash: true }))
     .catch(mountLoadFailure);
 }

@@ -80,7 +80,7 @@ final class GuideWebView {
         activeViews.add(view);
         HotUpdateManager updates = HotUpdateManager.getInstance(context);
         UpdateBridge updateBridge = new UpdateBridge(updates, context.getApplicationContext());
-        view.setBackgroundColor(0xff0b0d2c);
+        view.setBackgroundColor(0xff0d1217);
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);

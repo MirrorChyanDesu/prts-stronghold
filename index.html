@@ -38,275 +38,227 @@
       html.prts-hud-transparent #app-startup {
         display: none !important;
       }
-      /* Scheme H: CRT Phosphor Beam Wake + Scanlines + PRTS · BOOT.log CLI Card (100% Pure CSS, CSP-safe) */
+      /* Scheme H 首帧纯 CSS 全屏壳（零内联脚本，兼容 Android 严格 CSP；React 挂载后同帧移交 PrtsBootSplash 无缝续帧） */
       #app-startup {
+        --prts-mint: #00e599;
+        --prts-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, ui-monospace, monospace;
         position: fixed;
         inset: 0;
-        display: grid;
-        place-items: center;
-        padding: 16px;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 32px;
         overflow: hidden;
-        user-select: none;
+        box-sizing: border-box;
+        border-left: 2px solid var(--prts-mint);
         background-color: #0d1217;
         background-image:
           linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
           linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
         background-size: 20px 20px;
         color: #f8fafc;
-        font: 600 14px/1.5 "MiSans", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
-        font-synthesis: none;
+        font-family: "MiSans", "MiSans VF", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+        user-select: none;
       }
-      .prts-boot-stage {
-        position: relative;
-        width: min(460px, 100%);
-        padding: 28px 24px 24px;
-        overflow: hidden;
-        background-color: rgba(13, 18, 23, 0.94);
-        border: 1px solid #1f2937;
-        border-left: 2px solid #00e599;
-        border-radius: 4px;
-        box-sizing: border-box;
-      }
-      .prts-crt-scan {
+      #app-startup .prts-s-scan {
         position: absolute;
         inset: 0;
         z-index: 20;
         pointer-events: none;
         background: repeating-linear-gradient(
           to bottom,
-          rgba(0, 0, 0, 0.26) 0 1px,
+          rgba(0, 0, 0, 0.28) 0 1px,
           transparent 1px 3px
         );
       }
-      .prts-crt-bloom {
+      #app-startup .prts-s-bloom {
         position: absolute;
         inset: 0;
         z-index: 10;
         pointer-events: none;
-        background: radial-gradient(ellipse 75% 70% at 50% 44%, rgba(0, 229, 153, 0.12), rgba(0, 229, 153, 0.03) 58%, transparent);
+        background: radial-gradient(
+          ellipse 75% 70% at 50% 48%,
+          rgba(0, 229, 153, 0.12),
+          rgba(0, 229, 153, 0.03) 58%,
+          transparent
+        );
       }
-      .prts-crt-beam {
+      #app-startup .prts-s-beam {
         position: absolute;
         left: 0;
         right: 0;
         top: 50%;
         height: 3px;
-        margin-top: -1.5px;
         z-index: 30;
         pointer-events: none;
-        opacity: 0;
+        transform: translateY(-50%);
         background: linear-gradient(90deg, transparent 0%, #00e599 12%, #d1fae5 50%, #00e599 88%, transparent 100%);
         box-shadow: 0 0 18px 4px rgba(0, 229, 153, 0.65);
+        animation: prts-s-beam 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
       }
-      .prts-corner {
+      #app-startup .prts-s-corner {
         position: absolute;
         z-index: 30;
         pointer-events: none;
-        font: 600 13px/1 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
-        color: rgba(0, 229, 153, 0.8);
+        font-family: var(--prts-mono);
+        font-size: 14px;
+        line-height: 1;
+        color: rgba(0, 229, 153, 0.78);
       }
-      .prts-corner.tl { top: 10px; left: 12px; }
-      .prts-corner.tr { top: 10px; right: 12px; }
-      .prts-corner.bl { bottom: 10px; left: 12px; }
-      .prts-corner.br { bottom: 10px; right: 12px; }
-      .prts-raster {
+      #app-startup .prts-s-corner.tl { top: 12px; left: 14px; }
+      #app-startup .prts-s-corner.tr { top: 12px; right: 14px; }
+      #app-startup .prts-s-corner.bl { bottom: 12px; left: 14px; }
+      #app-startup .prts-s-corner.br { bottom: 12px; right: 14px; }
+      #app-startup .prts-s-raster {
         position: relative;
         z-index: 15;
+        width: 100%;
+        max-width: 380px;
         display: flex;
         flex-direction: column;
         align-items: center;
         text-align: center;
+        animation: prts-s-raster 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
       }
-      .prts-emblem {
-        width: 76px;
-        height: 76px;
+      #app-startup .prts-s-emblem {
+        width: 78px;
+        height: 78px;
         display: block;
         margin-bottom: 12px;
       }
-      .prts-title-row {
+      #app-startup .prts-s-title {
+        margin: 0;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        font: 700 20px/1.3 "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+        gap: 7px;
+        font-size: 21px;
+        font-weight: 700;
+        line-height: 1.3;
+        letter-spacing: -0.02em;
         color: #f8fafc;
-        letter-spacing: -0.01em;
       }
-      .prts-cursor {
+      #app-startup .prts-s-cursor {
         display: inline-block;
         width: 8px;
-        height: 16px;
-        background: #00e599;
+        height: 17px;
+        background: var(--prts-mint);
+        animation: prts-s-blink 0.9s step-end infinite;
       }
-      .prts-protocol {
-        margin: 4px 0 16px;
-        font: 600 11px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
-        letter-spacing: 0.16em;
-        color: #00e599;
-        text-transform: uppercase;
-      }
-      .prts-cli-card {
-        width: 100%;
-        max-width: 376px;
-        text-align: left;
-        background: rgba(11, 16, 21, 0.92);
-        border: 1px solid rgba(0, 229, 153, 0.42);
-        border-radius: 3px;
-        padding: 9px 12px;
-        box-sizing: border-box;
-        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      #app-startup .prts-s-subtitle {
+        margin: 4px 0 0;
+        font-family: var(--prts-mono);
         font-size: 12px;
+        line-height: 1.4;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--prts-mint);
       }
-      .prts-cli-head {
+      #app-startup .prts-s-card {
+        width: 100%;
+        margin-top: 20px;
+        padding: 10px 12px;
+        border-radius: 4px;
+        border: 1px solid rgba(0, 229, 153, 0.38);
+        background: rgba(11, 16, 21, 0.9);
+        text-align: left;
+        font-family: var(--prts-mono);
+        font-size: 12px;
+        line-height: 1.5;
+        box-sizing: border-box;
+      }
+      #app-startup .prts-s-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        color: #00e599;
-        font-weight: 700;
+        color: var(--prts-mint);
       }
-      .prts-cli-pct::after {
-        content: "28%";
+      #app-startup .prts-s-pct {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
       }
-      .prts-cli-cwd {
+      #app-startup .prts-s-cwd {
         margin-top: 5px;
         color: #cbd5e1;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      .prts-cli-tags {
+      #app-startup .prts-s-tags {
         display: flex;
-        align-items: center;
+        flex-wrap: wrap;
         gap: 6px;
         margin-top: 8px;
-        flex-wrap: wrap;
       }
-      .prts-tag {
+      #app-startup .prts-s-tag {
         padding: 2px 7px;
-        font-size: 11px;
-        font-family: "MiSans", "PingFang SC", "Microsoft YaHei UI", sans-serif;
         border-radius: 2px;
         border: 1px solid #2a3542;
         color: #64748b;
-        background: transparent;
+        font-family: "MiSans", "MiSans VF", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+        font-size: 12px;
+        line-height: 1.4;
       }
-      .prts-tag.t0 {
-        border-color: #00e599;
-        color: #00e599;
+      #app-startup .prts-s-tag.is-active {
+        border-color: var(--prts-mint);
+        color: var(--prts-mint);
         background: rgba(0, 229, 153, 0.1);
       }
-      .prts-cli-bar {
-        margin-top: 9px;
-        height: 2px;
-        width: 100%;
-        background: rgba(0, 229, 153, 0.16);
-        overflow: hidden;
+      @media (max-width: 420px) {
+        #app-startup { padding: 20px 18px; }
+        #app-startup .prts-s-title { font-size: 19px; }
+        #app-startup .prts-s-subtitle { font-size: 11px; letter-spacing: 0.12em; }
       }
-      .prts-cli-bar::before {
-        content: "";
-        display: block;
-        height: 100%;
-        width: 36%;
-        background: #00e599;
+      @keyframes prts-s-beam {
+        0% { opacity: 0; transform: translateY(-50%) scaleX(0.05) scaleY(0.4); }
+        18% { opacity: 1; transform: translateY(-50%) scaleX(1.02) scaleY(1); }
+        52% { opacity: 0.9; transform: translateY(-50%) scaleX(1) scaleY(18); }
+        100% { opacity: 0; transform: translateY(-50%) scaleX(1) scaleY(28); }
       }
-      @media (prefers-reduced-motion: no-preference) {
-        .prts-crt-beam {
-          animation: prts-crt-beam 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-        }
-        .prts-raster {
-          animation: prts-crt-raster 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-        .prts-cursor {
-          animation: prts-cursor-blink 0.9s step-end infinite;
-        }
-        .prts-cli-pct::after {
-          animation: prts-boot-pct 2.4s steps(1, end) forwards;
-        }
-        .prts-tag.t0 {
-          animation: prts-tag-0 2.4s steps(1, end) forwards;
-        }
-        .prts-tag.t1 {
-          animation: prts-tag-1 2.4s steps(1, end) forwards;
-        }
-        .prts-tag.t2 {
-          animation: prts-tag-2 2.4s steps(1, end) forwards;
-        }
-        .prts-cli-bar::before {
-          animation: prts-bar-fill 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-      }
-      @keyframes prts-crt-beam {
-        0% { opacity: 0; transform: scaleX(0.05) scaleY(0.4); }
-        18% { opacity: 1; transform: scaleX(1.02) scaleY(1); }
-        52% { opacity: 0.9; transform: scaleX(1) scaleY(18); }
-        100% { opacity: 0; transform: scaleX(1) scaleY(28); }
-      }
-      @keyframes prts-crt-raster {
+      @keyframes prts-s-raster {
         0% { opacity: 0.08; transform: scaleY(0.02); filter: brightness(2.2); }
         35% { opacity: 0.65; transform: scaleY(0.06); filter: brightness(1.8); }
         70% { opacity: 1; transform: scaleY(1.01); filter: brightness(1.15); }
         100% { opacity: 1; transform: scaleY(1); filter: brightness(1); }
       }
-      @keyframes prts-cursor-blink {
+      @keyframes prts-s-blink {
         0%, 49% { opacity: 1; }
         50%, 100% { opacity: 0.12; }
       }
-      @keyframes prts-boot-pct {
-        0% { content: "14%"; }
-        22% { content: "36%"; }
-        48% { content: "64%"; }
-        74% { content: "86%"; }
-        100% { content: "96%"; }
-      }
-      @keyframes prts-tag-0 {
-        0%, 24% { border-color: #00e599; color: #00e599; background: rgba(0, 229, 153, 0.12); }
-        25%, 100% { border-color: #00e599; color: #0b1115; background: #00e599; }
-      }
-      @keyframes prts-tag-1 {
-        0%, 24% { border-color: #2a3542; color: #64748b; background: transparent; }
-        25%, 64% { border-color: #00e599; color: #00e599; background: rgba(0, 229, 153, 0.12); }
-        65%, 100% { border-color: #00e599; color: #0b1115; background: #00e599; }
-      }
-      @keyframes prts-tag-2 {
-        0%, 64% { border-color: #2a3542; color: #64748b; background: transparent; }
-        65%, 100% { border-color: #00e599; color: #00e599; background: rgba(0, 229, 153, 0.12); }
-      }
-      @keyframes prts-bar-fill {
-        0% { width: 14%; }
-        100% { width: 96%; }
+      @media (prefers-reduced-motion: reduce) {
+        #app-startup .prts-s-beam,
+        #app-startup .prts-s-raster,
+        #app-startup .prts-s-cursor { animation: none !important; }
       }
     </style>
   </head>
   <body class="bg-[#0D1217] text-[#F1F5F9] antialiased selection:bg-[#F59E0B]/30 selection:text-[#FDE68A] overflow-hidden">
-    <div id="root">
-      <div id="app-startup" role="status" aria-live="polite">
-        <div class="prts-boot-stage">
-          <div class="prts-crt-scan" aria-hidden="true"></div>
-          <div class="prts-crt-bloom" aria-hidden="true"></div>
-          <div class="prts-crt-beam" aria-hidden="true"></div>
-          <span class="prts-corner tl" aria-hidden="true">+</span>
-          <span class="prts-corner tr" aria-hidden="true">+</span>
-          <span class="prts-corner bl" aria-hidden="true">+</span>
-          <span class="prts-corner br" aria-hidden="true">+</span>
-          <div class="prts-raster">
-            <img class="prts-emblem" src="%BASE_URL%__PRODUCT_FAVICON__" width="76" height="76" alt="" fetchpriority="high" />
-            <div class="prts-title-row">
-              <span>__PRODUCT_STARTUP_HEADING__</span>
-              <span class="prts-cursor" aria-hidden="true"></span>
-            </div>
-            <p class="prts-protocol">__PRODUCT_PROTOCOL_LINE__</p>
-            <div class="prts-cli-card">
-              <div class="prts-cli-head">
-                <span>◆ PRTS · BOOT.log</span>
-                <span class="prts-cli-pct"></span>
-              </div>
-              <div class="prts-cli-cwd">✓ cwd: __PRODUCT_CWD__</div>
-              <div class="prts-cli-tags">
-                <span class="prts-tag t0">协议校验</span>
-                <span class="prts-tag t1">索引挂载</span>
-                <span class="prts-tag t2">内核就绪</span>
-              </div>
-              <div class="prts-cli-bar" aria-hidden="true"></div>
-            </div>
+    <div id="root"></div>
+    <div id="app-startup" role="status" aria-live="polite">
+      <div class="prts-s-scan" aria-hidden="true"></div>
+      <div class="prts-s-bloom" aria-hidden="true"></div>
+      <div class="prts-s-beam" aria-hidden="true"></div>
+      <span class="prts-s-corner tl" aria-hidden="true">+</span>
+      <span class="prts-s-corner tr" aria-hidden="true">+</span>
+      <span class="prts-s-corner bl" aria-hidden="true">+</span>
+      <span class="prts-s-corner br" aria-hidden="true">+</span>
+      <div class="prts-s-raster">
+        <img class="prts-s-emblem" src="%BASE_URL%__PRODUCT_FAVICON__" width="78" height="78" alt="" fetchpriority="high" />
+        <h1 class="prts-s-title">
+          <span>__PRODUCT_STARTUP_HEADING__</span>
+          <span class="prts-s-cursor" aria-hidden="true"></span>
+        </h1>
+        <p class="prts-s-subtitle">__PRODUCT_PROTOCOL_LINE__</p>
+        <div class="prts-s-card">
+          <div class="prts-s-head">
+            <span>✳ PRTS · BOOT.log</span>
+            <span class="prts-s-pct">00%</span>
+          </div>
+          <div class="prts-s-cwd">✓ cwd: ~/stronghold/verifying</div>
+          <div class="prts-s-tags">
+            <span class="prts-s-tag is-active">协议校验</span>
+            <span class="prts-s-tag">索引挂载</span>
+            <span class="prts-s-tag">内核就绪</span>
           </div>
         </div>
       </div>

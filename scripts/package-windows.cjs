@@ -125,14 +125,20 @@ function compileSplash(root, templates, product) {
   if (!fs.existsSync(compiler)) throw new Error('缺少 Windows .NET Framework C# 编译器。');
   const metaPath = path.join(templates, 'splash-meta.txt');
   fs.writeFileSync(metaPath, `${product.desktop.splashTitle}\n${product.desktop.splashAccent}\n${product.mode || 'full'}\n`, 'utf8');
-  execFileSync(compiler, [
+  const brandingDir = path.join(root, 'products', product.id, 'electron');
+  const args = [
     '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
     `/out:${path.join(templates, 'prts-splash.exe')}`,
     '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll',
-    `/resource:${path.join(root, 'products', product.id, 'electron', 'startup.bmp')},PRTS.Startup`,
+    `/resource:${path.join(brandingDir, 'startup.bmp')},PRTS.Startup`,
     `/resource:${metaPath},PRTS.SplashMeta`,
-    path.join(__dirname, 'windows-splash.cs'),
-  ], { windowsHide: true, stdio: 'inherit' });
+  ];
+  const emblemPath = path.join(brandingDir, 'emblem.png');
+  if (fs.existsSync(emblemPath)) {
+    args.push(`/resource:${emblemPath},PRTS.Emblem`);
+  }
+  args.push(path.join(__dirname, 'windows-splash.cs'));
+  execFileSync(compiler, args, { windowsHide: true, stdio: 'inherit' });
 }
 
 function sha256File(filePath) {
