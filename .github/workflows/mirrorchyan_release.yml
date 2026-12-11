@@ -20,16 +20,26 @@ jobs:
           - os: win
             arch: x64
             filename: 'PRTS-Stronghold-Full-*-Win64.exe'
+            rid: prts-stronghold
           - os: win
             arch: ''
             filename: 'PRTS-Stronghold-Lite-*-Win64.exe'
+            rid: prts-stronghold
+          - os: android
+            arch: ''
+            filename: 'PRTS-Stronghold-[0-9]*-Android.apk'
+            rid: prts-stronghold
+          - os: android
+            arch: ''
+            filename: 'PRTS-Stronghold-Lite-*-Android.apk'
+            rid: prts-stronghold-lite
 
     steps:
       - uses: MirrorChyan/uploading-action@v1
         with:
           filetype: latest-release
           filename: ${{ matrix.filename }}
-          mirrorchyan_rid: prts-stronghold
+          mirrorchyan_rid: ${{ matrix.rid }}
           tag: ${{ inputs.tag }}
 
           os: ${{ matrix.os }}

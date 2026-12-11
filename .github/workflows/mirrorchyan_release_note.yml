@@ -13,12 +13,16 @@ jobs:
   mirrorchyan:
     if: ${{ github.repository_owner == 'Tenkinoko-Hen' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [prts-stronghold, prts-stronghold-lite]
 
     steps:
       - id: uploading
         uses: MirrorChyan/release-note-action@v1
         with:
-          mirrorchyan_rid: prts-stronghold
+          mirrorchyan_rid: ${{ matrix.rid }}
           version_name: ${{ inputs.tag }}
 
           owner: Tenkinoko-Hen
