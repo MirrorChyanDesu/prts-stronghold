@@ -1,27 +1,27 @@
 {
   "id": "telemetry",
   "mode": "telemetry",
-  "name": "PRTS Stronghold Lite",
-  "shortName": "卫戍战报仪",
-  "codename": "Stronghold Lite",
+  "name": "PRTS 卫戍终端[Lite]",
+  "shortName": "PRTS 卫戍终端",
+  "codename": "PRTS Stronghold Lite",
   "author": "青逝痕 Tenkinoko 制作",
-  "windowTitle": "PRTS Stronghold Lite · 卫戍战报仪",
-  "startupHeading": "PRTS STRONGHOLD LITE",
+  "windowTitle": "PRTS 卫戍终端[Lite]",
+  "startupHeading": "PRTS 卫戍终端[Lite]",
   "description": "《明日方舟》卫戍协议轻量战报工具：只保留实时战报、牌库概率、伤害统计与离线导出，不含攻略。",
   "faviconFile": "favicon.svg",
   "reportBrand": {
-    "name": "卫戍战报仪",
-    "title": "PRTS Stronghold Lite · 卫戍战报仪",
-    "footer": "PRTS Stronghold Lite · 卫戍战报仪",
-    "exportPrefix": "卫戍战报仪",
-    "mobileAlbum": "卫戍战报仪",
-    "mobileHeaderTitle": "PRTS Stronghold Lite · 卫戍战报仪",
-    "diagnosticsTitle": "卫戍战报仪 · 战报诊断"
+    "name": "PRTS 卫戍终端[Lite]",
+    "title": "PRTS 卫戍终端[Lite] · 局内战报",
+    "footer": "PRTS 卫戍终端[Lite] · Stronghold Protocol",
+    "exportPrefix": "PRTS战报Lite",
+    "mobileAlbum": "PRTS-Lite",
+    "mobileHeaderTitle": "PRTS 卫戍终端[Lite]",
+    "diagnosticsTitle": "PRTS 卫戍终端[Lite] · 战报诊断"
   },
   "desktop": {
     "appId": "com.stronghold.telemetry",
     "productName": "PRTS Stronghold Lite",
-    "artifactName": "PRTS-Stronghold-Lite-${version}-Win64.${ext}",
+    "artifactName": "PRTS卫戍终端[Lite]-v${version}-Win64.${ext}",
     "outputDirTemplate": "release/telemetry-${version}",
     "useIsolatedUserData": true,
     "useTray": true,
@@ -33,8 +33,8 @@
     "workerKind": "report-only",
     "workerName": "Telemetry-Worker",
     "workerRuntimeDir": "work/windows-telemetry/runtime/Telemetry-Worker",
-    "splashTitle": "PRTS Stronghold Lite · 卫戍战报仪",
-    "splashAccent": "#22D3EE",
+    "splashTitle": "PRTS 卫戍终端[Lite]",
+    "splashAccent": "#00E599",
     "builtinMinUiByNative": {
       "3.1.2": "3.1.2-p27"
     }
@@ -45,7 +45,7 @@
     "versionName": "1.0.0",
     "icon": "@mipmap/ic_launcher",
     "roundIcon": "@mipmap/ic_launcher_round",
-    "apkTemplate": "卫戍战报仪-Android-${version}.apk",
+    "apkTemplate": "PRTS卫戍终端[Lite]-v${version}-Android.apk",
     "releaseSubdir": "telemetry-${version}",
     "signing": {
       "mode": "jks",

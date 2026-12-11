@@ -3593,7 +3593,7 @@ export default function HudStripApp({
                 {activeRibbonComp ? activeRibbonComp.title : '未锁阵 · 主窗选阵'}
               </span>
             ) : isLiteBrand && deckPoolAlerts.length === 0 ? (
-              <span className="d-hud-v2-lite-head">卫戍战报仪 · 实时战术遥测终端</span>
+              <span className="d-hud-v2-lite-head">PRTS 卫戍终端[Lite] · 实时战术遥测</span>
             ) : null}
 
             {!isLiteBrand && !ribbonExpanded && !isLiveBossRibbon && isLiveCombatLeakRibbon && (

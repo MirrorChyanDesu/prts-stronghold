@@ -126,10 +126,13 @@ function productFlavorPlugin(product: ProductManifest, mode: string): Plugin {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     transformIndexHtml(html) {
+      const isLite = product.mode === 'telemetry';
       return html
         .replaceAll('__PRODUCT_TITLE__', product.windowTitle)
         .replaceAll('__PRODUCT_DESCRIPTION__', product.description)
         .replaceAll('__PRODUCT_STARTUP_HEADING__', product.startupHeading)
+        .replaceAll('__PRODUCT_PROTOCOL_LINE__', isLite ? 'STRONGHOLD PROTOCOL // LITE' : 'STRONGHOLD PROTOCOL // TERMINAL')
+        .replaceAll('__PRODUCT_CWD__', isLite ? '~/stronghold/lite' : '~/stronghold/terminal')
         .replaceAll('__PRODUCT_FAVICON__', product.faviconFile);
     },
     configureServer(server) {

@@ -252,10 +252,10 @@ test('product manifests isolate stronghold and pure telemetry branding, IDs and 
   assert.equal(telemetry.mode, 'telemetry');
   assert.notEqual(stronghold.desktop.appId, telemetry.desktop.appId);
   assert.notEqual(stronghold.android.package, telemetry.android.package);
-  assert.equal(diagnosticsDialogTitle(stronghold), 'PRTS · 战报诊断');
-  assert.equal(diagnosticsDialogTitle(telemetry), '卫戍战报仪 · 战报诊断');
+  assert.equal(diagnosticsDialogTitle(stronghold), 'PRTS 卫戍终端 · 战报诊断');
+  assert.equal(diagnosticsDialogTitle(telemetry), 'PRTS 卫戍终端[Lite] · 战报诊断');
   assert.equal(stronghold.reportBrand.exportPrefix, 'PRTS战报');
-  assert.equal(telemetry.reportBrand.exportPrefix, '卫戍战报仪');
+  assert.equal(telemetry.reportBrand.exportPrefix, 'PRTS战报Lite');
   assert.equal(stronghold.desktop.workerKind, 'report-only');
   assert.equal(stronghold.desktop.workerName, 'PRTS-Worker');
   assert.equal(telemetry.desktop.workerKind, 'report-only');

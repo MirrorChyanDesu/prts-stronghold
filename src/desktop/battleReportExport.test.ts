@@ -187,8 +187,8 @@ test('the document keeps text literal, all links, enemy ranks and deterministic 
   const r = summarizeBattleReport({ ...entry, label: '合成:对局/甲' }, report, true, date);
   assert.equal(r.filename, 'PRTS战报_合成_对局_甲_20261123-1542');
   const html = renderBattleReportHtml(r, css);
-  assert.match(html, /<b>PRTS<\/b>/);
-  assert.match(html, /<footer>PRTS Stronghold · 卫戍协议战术终端<\/footer>/);
+  assert.match(html, /<b>PRTS 卫戍终端<\/b>/);
+  assert.match(html, /<footer>PRTS 卫戍终端 · Stronghold Protocol<\/footer>/);
   assert.match(html, /&lt;b title=&quot;昵称&quot;&gt;A\|B&lt;\/b&gt;&amp;/);
   assert.doesNotMatch(html, /<b title="昵称">|另有队友间兜底/);
   assert.match(html, /class="enemy boss"><span>鼠王<\/span><b>×1/);
@@ -199,10 +199,10 @@ test('the document keeps text literal, all links, enemy ranks and deterministic 
   for (const link of r.rounds[8].links) assert.ok(html.includes(link));
 
   const telemetry = summarizeBattleReport({ ...entry, label: '合成:对局/甲' }, report, true, date, TELEMETRY_REPORT_BRAND);
-  assert.equal(telemetry.filename, '卫戍战报仪_合成_对局_甲_20261123-1542');
+  assert.equal(telemetry.filename, 'PRTS战报Lite_合成_对局_甲_20261123-1542');
   const telemetryHtml = renderBattleReportHtml(telemetry, css, TELEMETRY_REPORT_BRAND);
-  assert.match(telemetryHtml, /<b>卫戍战报仪<\/b>/);
-  assert.match(telemetryHtml, /<footer>卫戍战报仪 · Stronghold Telemetry<\/footer>/);
+  assert.match(telemetryHtml, /<b>PRTS 卫戍终端\[Lite\]<\/b>/);
+  assert.match(telemetryHtml, /<footer>PRTS 卫戍终端\[Lite\] · Stronghold Protocol<\/footer>/);
   assert.doesNotMatch(telemetryHtml, /PRTS Stronghold/);
   assert.equal(STRONGHOLD_REPORT_BRAND.exportPrefix, 'PRTS战报');
 });

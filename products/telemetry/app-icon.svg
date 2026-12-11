@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="88" fill="#0c0e11"/>
-  <path d="M56 56 H404 L456 108 V456 H108 L56 404 Z" fill="#13171d" stroke="#2c333f" stroke-width="10"/>
-  <path d="M56 132 V56 H132" fill="none" stroke="#e6c828" stroke-width="14"/>
-  <path d="M456 380 V456 H380" fill="none" stroke="#e6c828" stroke-width="14"/>
-  <rect x="364" y="102" width="38" height="38" fill="#d9534f"/>
-  <polyline points="104,292 174,292 214,196 266,344 314,236 352,292 408,292" fill="none" stroke="#e6c828" stroke-width="26" stroke-linecap="square" stroke-linejoin="miter"/>
-  <rect x="104" y="378" width="124" height="18" fill="#eceff4"/>
-  <rect x="246" y="378" width="62" height="18" fill="#58616e"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <path d="M6 2H58L62 6V49L49 62H6L2 58V6Z" fill="#101317" stroke="#33404B" stroke-width="2"/>
+  <path d="M8 12H16M12 8V16" fill="none" stroke="#00E5A8" stroke-width="2.6"/>
+  <path d="M44 12H52M48 8V16" fill="none" stroke="#00E5A8" stroke-width="2.2" opacity="0.55"/>
+  <path d="M19 14H24V18.5H27.5V14H32.5V18.5H36V14H41V22.5H19Z" fill="#E2E8F0"/>
+  <rect x="17" y="34" width="7" height="10" fill="#94A3B8"/>
+  <rect x="26.5" y="29" width="7" height="15" fill="#F4F6F8"/>
+  <rect x="36" y="25" width="7" height="19" fill="#00E5A8"/>
+  <rect x="15" y="46.5" width="30" height="3.8" fill="#00E5A8"/>
 </svg>

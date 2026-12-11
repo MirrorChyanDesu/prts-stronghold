@@ -732,7 +732,7 @@ export function MobileSecondScreen({
   const isTelemetryBrand = productMode === 'telemetry' || PRODUCT_BRAND.mode === 'telemetry';
   const brandChipLabel = isTelemetryBrand ? 'LITE' : PRODUCT_BRAND.shortName;
   const brandTitle = isTelemetryBrand
-    ? (PRODUCT_BRAND.mode === 'telemetry' ? PRODUCT_BRAND.name : '卫戍战报仪 · Stronghold Telemetry')
+    ? (PRODUCT_BRAND.mode === 'telemetry' ? PRODUCT_BRAND.name : 'PRTS 卫戍终端[Lite]')
     : PRODUCT_BRAND.name;
   const isReconnecting = lan.status === 'reconnecting';
   const reportEnded = Boolean(lan.payload?.reportEnded);

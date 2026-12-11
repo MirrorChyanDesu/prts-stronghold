@@ -2292,7 +2292,7 @@ function createWinRtOcrRunner(options = {}) {
   return { recognizePng, warmup, stop };
 }
 
-const NON_GAME_WINDOW_RE = /(?:Google\s*Chrome|Microsoft\s*Edge|Mozilla\s*Firefox|\b(?:Brave|Opera|Vivaldi|Safari|Discord|Slack|Telegram|WeChat|QQ)\b|浏览器|Visual\s*Studio\s*Code|PRTS\s*Stronghold|卫戍战报仪|Stronghold\s*Telemetry|微缩遥测条|记事本|Notepad|文件资源管理器|微信|钉钉|飞书)/i;
+const NON_GAME_WINDOW_RE = /(?:Google\s*Chrome|Microsoft\s*Edge|Mozilla\s*Firefox|\b(?:Brave|Opera|Vivaldi|Safari|Discord|Slack|Telegram|WeChat|QQ)\b|浏览器|Visual\s*Studio\s*Code|PRTS\s*Stronghold|PRTS\s*卫戍终端|卫戍战报仪|Stronghold\s*Telemetry|微缩遥测条|记事本|Notepad|文件资源管理器|微信|钉钉|飞书)/i;
 const EMULATOR_HOST_RE = /(?:MuMu|雷电|LDPlayer|NemuPlayer)/i;
 
 function isNonGameHostWindow(text) {

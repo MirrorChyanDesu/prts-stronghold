@@ -24,32 +24,32 @@ export interface ProductBrand {
 declare const __PRODUCT_BRAND__: ProductBrand | undefined;
 
 export const STRONGHOLD_REPORT_BRAND: ReportBrand = {
-  name: 'PRTS',
-  title: 'PRTS 局内战报',
-  footer: 'PRTS Stronghold · 卫戍协议战术终端',
+  name: 'PRTS 卫戍终端',
+  title: 'PRTS 卫戍终端 · 局内战报',
+  footer: 'PRTS 卫戍终端 · Stronghold Protocol',
   exportPrefix: 'PRTS战报',
   mobileAlbum: 'PRTS',
-  mobileHeaderTitle: '战报终端',
-  diagnosticsTitle: 'PRTS · 战报诊断',
+  mobileHeaderTitle: 'PRTS 卫戍终端',
+  diagnosticsTitle: 'PRTS 卫戍终端 · 战报诊断',
 };
 
 export const TELEMETRY_REPORT_BRAND: ReportBrand = {
-  name: '卫戍战报仪',
-  title: '卫戍战报仪 · Stronghold Telemetry',
-  footer: '卫戍战报仪 · Stronghold Telemetry',
-  exportPrefix: '卫戍战报仪',
-  mobileAlbum: '卫戍战报仪',
-  mobileHeaderTitle: '卫戍战报仪 · Stronghold Telemetry',
-  diagnosticsTitle: '卫戍战报仪 · 战报诊断',
+  name: 'PRTS 卫戍终端[Lite]',
+  title: 'PRTS 卫戍终端[Lite] · 局内战报',
+  footer: 'PRTS 卫戍终端[Lite] · Stronghold Protocol',
+  exportPrefix: 'PRTS战报Lite',
+  mobileAlbum: 'PRTS-Lite',
+  mobileHeaderTitle: 'PRTS 卫戍终端[Lite]',
+  diagnosticsTitle: 'PRTS 卫戍终端[Lite] · 战报诊断',
 };
 
 const DEFAULT_PRODUCT_BRAND: ProductBrand = {
   id: 'stronghold',
   mode: 'full',
-  name: 'PRTS Stronghold',
+  name: 'PRTS 卫戍终端',
   shortName: 'PRTS',
   codename: 'PRTS Stronghold',
-  windowTitle: '卫戍协议战术终端 · PRTS Stronghold',
+  windowTitle: 'PRTS 卫戍终端',
   faviconFile: 'app-icon.svg',
   defaultAlwaysOnTop: false,
   reportBrand: STRONGHOLD_REPORT_BRAND,

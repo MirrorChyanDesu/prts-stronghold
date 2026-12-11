@@ -1960,7 +1960,7 @@ async function paintInfographicCanvas(
   // Clean Community Footer
   ctx.font = `600 13px ${FONT_FAMILY}`;
   ctx.fillStyle = '#94a3b8';
-  ctx.fillText(cleanDisplayText(`PRTS Stronghold · 卫戍协议战术终端 // 一图流攻略    更新：${localDate}`), PADDING_X, cursorY + 18);
+  ctx.fillText(cleanDisplayText(`PRTS 卫戍终端 · Stronghold Protocol // 一图流攻略    更新：${localDate}`), PADDING_X, cursorY + 18);
 
   return canvas;
 }

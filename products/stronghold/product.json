@@ -1,27 +1,27 @@
 {
   "id": "stronghold",
   "mode": "full",
-  "name": "PRTS Stronghold",
+  "name": "PRTS 卫戍终端",
   "shortName": "PRTS",
   "codename": "PRTS Stronghold",
   "author": "青逝痕 Tenkinoko 制作",
-  "windowTitle": "卫戍协议战术终端 · PRTS Stronghold",
-  "startupHeading": "PRTS STRONGHOLD",
+  "windowTitle": "PRTS 卫戍终端",
+  "startupHeading": "PRTS 卫戍终端",
   "description": "明日方舟《卫戍协议：盟约》2.5D战术站位沙盘、公式化运营一图流、26 盟约全资料图鉴与实时回合运营助手。",
   "faviconFile": "app-icon.svg",
   "reportBrand": {
-    "name": "PRTS",
-    "title": "PRTS 局内战报",
-    "footer": "PRTS Stronghold · 卫戍协议战术终端",
+    "name": "PRTS 卫戍终端",
+    "title": "PRTS 卫戍终端 · 局内战报",
+    "footer": "PRTS 卫戍终端 · Stronghold Protocol",
     "exportPrefix": "PRTS战报",
     "mobileAlbum": "PRTS",
-    "mobileHeaderTitle": "战报终端",
-    "diagnosticsTitle": "PRTS · 战报诊断"
+    "mobileHeaderTitle": "PRTS 卫戍终端",
+    "diagnosticsTitle": "PRTS 卫戍终端 · 战报诊断"
   },
   "desktop": {
     "appId": "com.prts.stronghold",
     "productName": "PRTS Stronghold",
-    "artifactName": "PRTS-Stronghold-Full-${version}-Win64.${ext}",
+    "artifactName": "PRTS卫戍终端-v${version}-Win64.${ext}",
     "outputDirTemplate": "work/windows-${version}",
     "useIsolatedUserData": false,
     "useTray": false,
@@ -33,8 +33,8 @@
     "workerKind": "report-only",
     "workerName": "PRTS-Worker",
     "workerRuntimeDir": "work/windows-worker/runtime/PRTS-Worker",
-    "splashTitle": "卫戍协议战术终端 · PRTS Stronghold",
-    "splashAccent": "#FFE600",
+    "splashTitle": "PRTS 卫戍终端",
+    "splashAccent": "#00E599",
     "builtinMinUiByNative": {
       "3.1.2": "3.1.2-p33"
     }
@@ -45,7 +45,7 @@
     "versionName": "2.0.1",
     "icon": "@mipmap/ic_prts",
     "roundIcon": "@mipmap/ic_prts",
-    "apkTemplate": "PRTS-Stronghold-${version}-Android.apk",
+    "apkTemplate": "PRTS卫戍终端-v${version}-Android.apk",
     "releaseSubdir": "",
     "signing": {
       "mode": "jks",

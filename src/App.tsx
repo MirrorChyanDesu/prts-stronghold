@@ -1457,7 +1457,7 @@ export default function App() {
           className="d-wordmark font-display"
         >
           <span className="d-brand-chip">{PRODUCT_BRAND.shortName}</span>
-          <span>卫戍协议战术终端</span>
+          <span>卫戍终端</span>
         </button>
 
         <nav aria-label="主导航" className="d-global-nav">
