@@ -3202,11 +3202,26 @@ test('ai-traces submit accepts plain & gzip NDJSON (up to 800 frames), isolates 
   assert.equal(gunzippedLines[1].catalogVersion, 'seq1');
   assert.equal(gunzippedLines[1].prepTraceTruncated, true);
 
-  // 2. Gzip upload with 500 frames (> old 240 cap, <= new 800 cap) succeeds
-  const longFrames = Array.from({ length: 500 }, (_, i) => makePrepFrame(i + 1, Math.min(15, 1 + Math.floor(i / 35))));
+  // 2. Gzip upload with 500 frames (> old 240 cap, <= new 800 cap), high-stack bonds (> 999, <= 9999), and string charId/equipNames in rounds[].boards succeeds
+  const longFrames = Array.from({ length: 500 }, (_, i) => ({
+    ...makePrepFrame(i + 1, Math.min(15, 1 + Math.floor(i / 35))),
+    ...(i === 499 ? { bd: [[6, 1250, 1029]] } : {}),
+  }));
   const longRecord = makeValidTraceRecord({
     traceId: 'cccccccccccccccccccccccccccccccc',
     prepTrace: longFrames,
+    rounds: [
+      {
+        r: 15,
+        hp: { '1': 30, '2': 28 },
+        boards: {
+          '2': [['char_1035_wisdel', 65537, 2, 1, ['迷迭香之拥', '精密护目镜']]],
+        },
+        bonds: {
+          '2': [['精准', 1250, 1029]],
+        },
+      },
+    ],
   });
   const longGz = zlib.gzipSync(Buffer.from(`${JSON.stringify(longRecord)}\n`, 'utf8'));
   const gzRes = await send('/v1/ai-traces/submit', {
@@ -3217,6 +3232,10 @@ test('ai-traces submit accepts plain & gzip NDJSON (up to 800 frames), isolates 
   assert.equal(gzRes.status, 200);
   const gzJson = await gzRes.json();
   assert.equal(gzJson.accepted, 1);
+  const storedLong = JSON.parse(zlib.gunzipSync(Buffer.from(store.get(gzJson.batchKey).body)).toString('utf8').trim());
+  assert.deepEqual(storedLong.prepTrace[499].bd, [[6, 1250, 1029]]);
+  assert.deepEqual(storedLong.rounds[0].boards['2'], [['char_1035_wisdel', 65537, 2, 1, ['迷迭香之拥', '精密护目镜']]]);
+  assert.deepEqual(storedLong.rounds[0].bonds['2'], [['精准', 1250, 1029]]);
   const countBeforeRejects = store.size;
 
   // 3. Reject > 800 frames and < 3 frames
@@ -3255,6 +3274,16 @@ test('ai-traces submit accepts plain & gzip NDJSON (up to 800 frames), isolates 
     }),
     makeValidTraceRecord({
       rounds: [{ r: 10, hp: { DoctorName: 30 } }],
+    }),
+    makeValidTraceRecord({
+      prepTrace: [
+        { ...makePrepFrame(1, 1), bd: [[6, 10000, 0]] },
+        makePrepFrame(2, 2),
+        makePrepFrame(3, 3),
+      ],
+    }),
+    makeValidTraceRecord({
+      rounds: [{ r: 15, bonds: { '2': [['精准', 10000, 0]] } }],
     }),
   ];
   for (const bad of invalidRecords) {

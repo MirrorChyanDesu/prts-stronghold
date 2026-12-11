@@ -264,8 +264,8 @@ function validatePrepTraceFrame(raw) {
       if (!Array.isArray(item) || item.length !== 3) failSchema('invalid_bd_item');
       return [
         readScalarId(item[0]),
-        readIntInRange(item[1], 0, 999),
-        readIntInRange(item[2], 0, 999),
+        readIntInRange(item[1], 0, 9999),
+        readIntInRange(item[2], 0, 9999),
       ];
     });
   }
@@ -317,8 +317,8 @@ function validateSeatBondsMap(raw) {
       if (!Array.isArray(entry) || entry.length !== 3) failSchema('invalid_bond_entry');
       return [
         readScalarId(entry[0]),
-        readIntInRange(entry[1], 0, 999),
-        readIntInRange(entry[2], 0, 999),
+        readIntInRange(entry[1], 0, 9999),
+        readIntInRange(entry[2], 0, 9999),
       ];
     });
   }
