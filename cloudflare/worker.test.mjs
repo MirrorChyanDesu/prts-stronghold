@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import zlib from 'node:zlib';
 import worker, { CompanionRelayRoom } from './src/worker.mjs';
 import { getClientIp, hashClientIp } from './src/cryptoAuth.mjs';
 import { buildAliyunDirectMailRequest } from './src/mailer.mjs';
@@ -3042,4 +3043,395 @@ test('sync-sponsors CLI helpers: Afdian MD5 signing, multi-page pull, baseline p
     /防重复累加/,
   );
   assert.deepEqual(calledBasesInc, ['https://primary.example']);
+});
+
+function createMockAiTracesBucket() {
+  const store = new Map();
+  const bucket = {
+    async put(key, bytes, opts = {}) {
+      const body = bytes instanceof Uint8Array ? new Uint8Array(bytes) : new Uint8Array(await new Response(bytes).arrayBuffer());
+      store.set(key, {
+        key,
+        body,
+        size: body.byteLength,
+        uploaded: new Date(),
+        etag: `"mock-${store.size + 1}"`,
+        httpMetadata: opts.httpMetadata ?? {},
+        customMetadata: opts.customMetadata ?? {},
+      });
+    },
+    async get(key) {
+      const hit = store.get(key);
+      if (!hit) return null;
+      return {
+        key: hit.key,
+        body: new Uint8Array(hit.body),
+        size: hit.size,
+        httpMetadata: hit.httpMetadata,
+        customMetadata: hit.customMetadata,
+      };
+    },
+    async list({ prefix = '', cursor, limit = 1000 } = {}) {
+      const matched = Array.from(store.values())
+        .filter(item => item.key.startsWith(prefix))
+        .sort((a, b) => a.key.localeCompare(b.key));
+      const start = cursor ? Number(cursor) : 0;
+      const slice = matched.slice(start, start + limit);
+      const nextIndex = start + slice.length;
+      const truncated = nextIndex < matched.length;
+      return {
+        objects: slice.map(item => ({
+          key: item.key,
+          size: item.size,
+          uploaded: item.uploaded,
+          etag: item.etag,
+          customMetadata: item.customMetadata,
+        })),
+        truncated,
+        cursor: truncated ? String(nextIndex) : undefined,
+      };
+    },
+  };
+  return { bucket, store };
+}
+
+function makePrepFrame(seq, round = 1) {
+  return {
+    s: seq,
+    r: round,
+    t: (seq - 1) * 1500,
+    lv: Math.min(6, Math.max(1, Math.ceil(round / 2))),
+    c: 12,
+    fr: 1,
+    rq: seq,
+    gt: 0,
+    sr: 0,
+    sk: [1, 0, 0, 1, 2],
+    sh: [[0, 3, 1042, 0]],
+    p: [[101, 2005, 65537, 1, 0, [301]]],
+    eq: [[305, 4012]],
+    bd: [[6, 12, 2]],
+  };
+}
+
+function makeValidTraceRecord(overrides = {}) {
+  return {
+    v: 1,
+    traceId: '0123456789abcdef0123456789abcdef',
+    catalogVersion: 'seq1',
+    playType: 'ally',
+    modeId: 'mode_multi_abyss',
+    stageId: 'level_autochess_01',
+    bossId: 'boss_main_01',
+    hiddenBossId: 'boss_hidden_01',
+    bannedBonds: ['精准', '炎'],
+    selfSeat: 2,
+    strategistId: 'band_bonus',
+    maxRound: 15,
+    clearedR14: true,
+    clearedR15: true,
+    prepTrace: [makePrepFrame(1, 1), makePrepFrame(2, 5), makePrepFrame(3, 15)],
+    rounds: [
+      {
+        r: 15,
+        hp: { '1': 30, '2': 28, '3': 24, '4': 20 },
+        leaks: { '1': 0, '2': 0, '3': 1, '4': 0 },
+        bossDmg: { '1': 120000, '2': 260000, '3': 90000, '4': 110000 },
+        boards: { '2': [[2005, 65537, 1, 0, [301]]] },
+        bonds: { '2': [['炎', 6, 0]] },
+      },
+    ],
+    ...overrides,
+  };
+}
+
+test('ai-traces submit gracefully degrades with 202 when AI_TRACES bucket is unbound and exposes CORS preflight headers', async () => {
+  const { send } = sqlitePlazaFixture();
+  const preflight = await send('/api/v1/ai-traces/submit', { method: 'OPTIONS' });
+  assert.equal(preflight.status, 204);
+  const allowHeaders = preflight.headers.get('Access-Control-Allow-Headers') || '';
+  for (const h of ['Content-Encoding', 'X-PRTS-Trace-Schema', 'X-PRTS-Trace-Count', 'X-PRTS-Catalog']) {
+    assert.ok(allowHeaders.includes(h), `missing CORS header ${h}`);
+  }
+
+  const res = await send('/api/v1/ai-traces/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-ndjson' },
+    body: `${JSON.stringify(makeValidTraceRecord())}\n`,
+  });
+  assert.equal(res.status, 202);
+  assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(await res.json(), { ok: true, accepted: 0, disabled: true });
+});
+
+test('ai-traces submit accepts plain & gzip NDJSON (up to 800 frames), isolates AI_TRACES from MEDIA, and enforces 384KiB/2MiB/ZipBomb/PII guards', async () => {
+  const { bucket, store } = createMockAiTracesBucket();
+  const { send, r2Map } = sqlitePlazaFixture({ AI_TRACES: bucket });
+
+  // 1. Plaintext multi-record NDJSON upload
+  const rec1 = makeValidTraceRecord({ traceId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' });
+  const rec2 = makeValidTraceRecord({
+    traceId: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+    catalogVersion: 'act3autochess-v3_1_1',
+    playType: 'solo',
+    modeId: 'mode_single_20',
+    prepTraceTruncated: true,
+  });
+  const plainRes = await send('/api/v1/ai-traces/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-ndjson', 'X-PRTS-Trace-Schema': '1', 'X-PRTS-Trace-Count': '2' },
+    body: `${JSON.stringify(rec1)}\n${JSON.stringify(rec2)}\n`,
+  });
+  assert.equal(plainRes.status, 200);
+  assert.equal(plainRes.headers.get('Cache-Control'), 'private, no-store');
+  const plainJson = await plainRes.json();
+  assert.equal(plainJson.ok, true);
+  assert.equal(plainJson.accepted, 2);
+  assert.match(plainJson.batchKey, /^v1\/seq1\/\d{4}-\d{2}-\d{2}\/\d{2}-[0-9a-f-]+\.ndjson\.gz$/);
+  assert.equal(r2Map.size, 0, 'MEDIA bucket must remain completely isolated');
+
+  const stored1 = store.get(plainJson.batchKey);
+  assert.ok(stored1);
+  assert.equal(stored1.httpMetadata.contentType, 'application/x-ndjson');
+  assert.equal(stored1.httpMetadata.contentEncoding, 'gzip');
+  assert.equal(stored1.customMetadata.count, '2');
+  assert.equal(stored1.customMetadata.catalog, 'seq1');
+  const gunzippedLines = zlib.gunzipSync(Buffer.from(stored1.body)).toString('utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(gunzippedLines.length, 2);
+  assert.equal(gunzippedLines[0].traceId, rec1.traceId);
+  assert.equal(gunzippedLines[1].catalogVersion, 'seq1');
+  assert.equal(gunzippedLines[1].prepTraceTruncated, true);
+
+  // 2. Gzip upload with 500 frames (> old 240 cap, <= new 800 cap) succeeds
+  const longFrames = Array.from({ length: 500 }, (_, i) => makePrepFrame(i + 1, Math.min(15, 1 + Math.floor(i / 35))));
+  const longRecord = makeValidTraceRecord({
+    traceId: 'cccccccccccccccccccccccccccccccc',
+    prepTrace: longFrames,
+  });
+  const longGz = zlib.gzipSync(Buffer.from(`${JSON.stringify(longRecord)}\n`, 'utf8'));
+  const gzRes = await send('/v1/ai-traces/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-ndjson', 'Content-Encoding': 'gzip' },
+    body: longGz,
+  });
+  assert.equal(gzRes.status, 200);
+  const gzJson = await gzRes.json();
+  assert.equal(gzJson.accepted, 1);
+  const countBeforeRejects = store.size;
+
+  // 3. Reject > 800 frames and < 3 frames
+  for (const frameCount of [2, 801]) {
+    const frames = Array.from({ length: frameCount }, (_, i) => makePrepFrame(i + 1, 1));
+    const badFrameRes = await send('/api/v1/ai-traces/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-ndjson' },
+      body: JSON.stringify(makeValidTraceRecord({ prepTrace: frames })),
+    });
+    assert.equal(badFrameRes.status, 400);
+    assert.deepEqual(await badFrameRes.json(), { ok: false, error: 'invalid_schema' });
+  }
+
+  // 4. Reject PII keys (top-level or nested), unknown keys, non-seat keys, wall-clock t, excluded modes, invalid maxRound, >10 records
+  const invalidRecords = [
+    { ...makeValidTraceRecord(), players: [{ name: '博士A' }] },
+    { ...makeValidTraceRecord(), accounts: ['acc_1'] },
+    { ...makeValidTraceRecord(), nickname: '青逝痕' },
+    { ...makeValidTraceRecord(), playerName: 'Doctor' },
+    { ...makeValidTraceRecord(), uid: '12345678' },
+    { ...makeValidTraceRecord(), ip: '1.2.3.4' },
+    { ...makeValidTraceRecord(), email: 'a@b.com' },
+    { ...makeValidTraceRecord(), unknownExtra: 123 },
+    makeValidTraceRecord({ modeId: 'mode_training_2' }),
+    makeValidTraceRecord({ modeId: 'mode_solo_stage' }),
+    makeValidTraceRecord({ maxRound: 5 }),
+    makeValidTraceRecord({ maxRound: 16 }),
+    makeValidTraceRecord({ traceId: 'not-a-hex-id' }),
+    makeValidTraceRecord({
+      prepTrace: [
+        { ...makePrepFrame(1, 1), t: Date.now() },
+        makePrepFrame(2, 2),
+        makePrepFrame(3, 3),
+      ],
+    }),
+    makeValidTraceRecord({
+      rounds: [{ r: 10, hp: { DoctorName: 30 } }],
+    }),
+  ];
+  for (const bad of invalidRecords) {
+    const badRes = await send('/api/v1/ai-traces/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-ndjson' },
+      body: `${JSON.stringify(makeValidTraceRecord())}\n${JSON.stringify(bad)}\n`,
+    });
+    assert.equal(badRes.status, 400);
+    assert.deepEqual(await badRes.json(), { ok: false, error: 'invalid_schema' });
+  }
+
+  // >10 records per batch rejected
+  const elevenLines = Array.from({ length: 11 }, (_, i) => JSON.stringify(
+    makeValidTraceRecord({ traceId: i.toString(16).padStart(32, '0') }),
+  )).join('\n');
+  assert.equal((await send('/api/v1/ai-traces/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-ndjson' },
+    body: elevenLines,
+  })).status, 400);
+
+  // 5. Reject oversized raw payload (> 384 KiB default) with 413
+  const oversized = Buffer.alloc(393216 + 10, 0x61);
+  const tooLargeRes = await send('/api/v1/ai-traces/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-ndjson' },
+    body: oversized,
+  });
+  assert.equal(tooLargeRes.status, 413);
+  assert.deepEqual(await tooLargeRes.json(), { ok: false, error: 'payload_too_large' });
+
+  // 6. Reject Zip Bomb (small compressed size, > 2 MiB decompressed) with 413
+  const bombPlain = Buffer.alloc(2_500_000, 0x20);
+  const bombGz = zlib.gzipSync(bombPlain);
+  assert.ok(bombGz.byteLength < 393216, 'zip bomb payload should fit under compressed body limit');
+  const bombRes = await send('/api/v1/ai-traces/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-ndjson', 'Content-Encoding': 'gzip' },
+    body: bombGz,
+  });
+  assert.equal(bombRes.status, 413);
+  assert.deepEqual(await bombRes.json(), { ok: false, error: 'decompressed_too_large' });
+
+  // 7. Reject corrupted gzip with 400
+  const corruptGzRes = await send('/api/v1/ai-traces/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-ndjson', 'Content-Encoding': 'gzip' },
+    body: Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xff, 0xff, 0xff]),
+  });
+  assert.equal(corruptGzRes.status, 400);
+  assert.deepEqual(await corruptGzRes.json(), { ok: false, error: 'invalid_gzip' });
+
+  assert.equal(store.size, countBeforeRejects, 'rejected requests must never write to R2');
+});
+
+test('ai-traces enforces verified EdgeOne IP, daily global, and monthly Class A throttling with 202 without writing R2', async () => {
+  const { bucket, store } = createMockAiTracesBucket();
+  const { send } = sqlitePlazaFixture({
+    AI_TRACES: bucket,
+    EO_ORIGIN_SECRET: 'eo-sec-test',
+    MAX_DAILY_TRACE_BATCHES_PER_IP: '2',
+    MAX_DAILY_TRACE_BATCHES: '3',
+    MAX_MONTHLY_TRACE_CLASS_A: '4',
+  });
+  const body = `${JSON.stringify(makeValidTraceRecord())}\n`;
+  const postFromIp = (ip, eoSecret = 'eo-sec-test') => send('/api/v1/ai-traces/submit', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-ndjson',
+      ...(eoSecret ? { 'X-PRTS-EO-Secret': eoSecret } : {}),
+      'EO-Connecting-IP': ip,
+    },
+    body,
+  });
+
+  // IP A hits 2/day cap on 3rd request
+  assert.equal((await postFromIp('203.0.113.10')).status, 200);
+  assert.equal((await postFromIp('203.0.113.10')).status, 200);
+  const ipThrottled = await postFromIp('203.0.113.10');
+  assert.equal(ipThrottled.status, 202);
+  assert.deepEqual(await ipThrottled.json(), { ok: true, accepted: 0, throttled: true, reason: 'ip_daily_cap' });
+
+  // Spoofed EO-Connecting-IP without valid X-PRTS-EO-Secret falls back to 127.0.0.1, not trusted IP
+  assert.equal((await postFromIp('198.51.100.77', 'wrong-secret')).status, 200);
+  // Global daily cap = 3 reached, so next request from another verified IP hits daily_cap_reached
+  const dayThrottled = await postFromIp('203.0.113.11');
+  assert.equal(dayThrottled.status, 202);
+  assert.deepEqual(await dayThrottled.json(), { ok: true, accepted: 0, throttled: true, reason: 'daily_cap_reached' });
+  assert.equal(store.size, 3);
+
+  // Separate fixture for monthly Class A fuse
+  const { bucket: b2, store: s2 } = createMockAiTracesBucket();
+  const f2 = sqlitePlazaFixture({
+    AI_TRACES: b2,
+    MAX_DAILY_TRACE_BATCHES_PER_IP: '10',
+    MAX_DAILY_TRACE_BATCHES: '10',
+    MAX_MONTHLY_TRACE_CLASS_A: '1',
+  });
+  assert.equal((await f2.send('/api/v1/ai-traces/submit', { method: 'POST', body })).status, 200);
+  const monthThrottled = await f2.send('/api/v1/ai-traces/submit', { method: 'POST', body });
+  assert.equal(monthThrottled.status, 202);
+  assert.deepEqual(await monthThrottled.json(), { ok: true, accepted: 0, throttled: true, reason: 'monthly_cap_reached' });
+  assert.equal(s2.size, 1);
+});
+
+test('ai-traces list and object endpoints enforce super-admin auth (ADMIN_TOKEN or super-admin session) and path traversal protection', async (t) => {
+  const { bucket } = createMockAiTracesBucket();
+  const { send, db } = sqlitePlazaFixture({ AI_TRACES: bucket });
+  const sentEmails = [];
+  t.mock.method(globalThis, 'fetch', async (_u, init) => {
+    const params = new URLSearchParams(String(init?.body || ''));
+    sentEmails.push({ to: params.get('ToAddress'), text: params.get('TextBody') || '' });
+    return new Response(JSON.stringify({ EnvId: 'mock-env-id' }), { status: 200 });
+  });
+
+  const uploaded = await (await send('/api/v1/ai-traces/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-ndjson' },
+    body: `${JSON.stringify(makeValidTraceRecord())}\n`,
+  })).json();
+  const batchKey = uploaded.batchKey;
+  const dayUtc = batchKey.split('/')[2];
+
+  // Unauthenticated -> 401
+  assert.equal((await send(`/api/v1/ai-traces/list?day=${dayUtc}&catalog=seq1`)).status, 401);
+  assert.equal((await send(`/api/v1/ai-traces/object?key=${encodeURIComponent(batchKey)}`)).status, 401);
+
+  // Register normal user (403) and super-admin user (200)
+  const normalUser = await registerTestUser(send, db, 'regular_trace_user@example.com', '普通博士T', sentEmails);
+  const superAdmin = await registerTestUser(send, db, 'qingshihen@gmail.com', '超管博士T', sentEmails);
+
+  assert.equal((await send(`/api/v1/ai-traces/list?day=${dayUtc}&catalog=seq1`, {
+    headers: { Authorization: `Bearer ${normalUser.token}` },
+  })).status, 403);
+  assert.equal((await send(`/api/v1/ai-traces/object?key=${encodeURIComponent(batchKey)}`, {
+    headers: { Authorization: `Bearer ${normalUser.token}` },
+  })).status, 403);
+
+  // ADMIN_TOKEN can list & download
+  const listByToken = await send(`/api/v1/ai-traces/list?day=${dayUtc}&catalog=seq1`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(listByToken.status, 200);
+  const listJson = await listByToken.json();
+  assert.equal(listJson.ok, true);
+  assert.equal(listJson.count, 1);
+  assert.equal(listJson.objects[0].key, batchKey);
+  assert.ok(listJson.totalBytes > 0);
+
+  // Super-admin session can also list & download exact .ndjson.gz bytes
+  const objRes = await send(`/api/v1/ai-traces/object?key=${encodeURIComponent(batchKey)}`, {
+    headers: { Authorization: `Bearer ${superAdmin.token}` },
+  });
+  assert.equal(objRes.status, 200);
+  assert.equal(objRes.headers.get('Content-Type'), 'application/gzip');
+  assert.equal(objRes.headers.get('Cache-Control'), 'private, no-store');
+  const rawGz = Buffer.from(await objRes.arrayBuffer());
+  const parsed = JSON.parse(zlib.gunzipSync(rawGz).toString('utf8').trim());
+  assert.equal(parsed.traceId, '0123456789abcdef0123456789abcdef');
+
+  // Traversal & invalid key checks
+  for (const badKey of [
+    '',
+    'v2/seq1/2026-12-11/00-abc.ndjson.gz',
+    'v1/seq1/../2026-12-11/00-abc.ndjson.gz',
+    'v1/seq1/2026-12-11/00-abc.txt',
+    'media/secret.webp',
+  ]) {
+    const res = await send(`/api/v1/ai-traces/object?key=${encodeURIComponent(badKey)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(res.status, 400, badKey);
+  }
+
+  // Non-existent valid-looking key -> 404
+  assert.equal((await send('/api/v1/ai-traces/object?key=v1/seq1/2026-12-11/00-missing.ndjson.gz', {
+    headers: { Authorization: `Bearer ${token}` },
+  })).status, 404);
 });

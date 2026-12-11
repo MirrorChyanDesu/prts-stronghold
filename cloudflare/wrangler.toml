@@ -23,6 +23,10 @@ id = "5ce778802cf04bb19e885fceeb8f2918"
 binding = "MEDIA"
 bucket_name = "prts-stronghold-media"
 
+[[r2_buckets]]
+binding = "AI_TRACES"
+bucket_name = "prts-ai-traces"
+
 [vars]
 GITHUB_REPO = "Tenkinoko-Hen/prts-stronghold"
 MAX_DAILY_UPLOADS = "10"
@@ -35,6 +39,12 @@ MAX_TOTAL_FREE_EMAILS = "1900"
 WARN_REPORT_THRESHOLD = "3"
 HIDE_REPORT_THRESHOLD = "10"
 SUPER_ADMIN_EMAILS = "qingshihen@gmail.com"
+MAX_DAILY_TRACE_BATCHES = "2000"
+MAX_MONTHLY_TRACE_CLASS_A = "80000"
+MAX_TRACE_BODY_BYTES = "393216"
+MAX_TRACE_DECOMPRESSED_BYTES = "2097152"
+MAX_TRACE_RECORDS_PER_BATCH = "10"
+MAX_DAILY_TRACE_BATCHES_PER_IP = "24"
 
 [[durable_objects.bindings]]
 name = "COMPANION_RELAY"

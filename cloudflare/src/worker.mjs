@@ -1,5 +1,10 @@
 import { submitMeta, summaryMeta } from './metaRoutes.mjs';
 import {
+  handleGetAiTraceObject,
+  handleListAiTraces,
+  handleSubmitAiTraces,
+} from './aiTraceRoutes.mjs';
+import {
   handleAdminListSponsors,
   handleAdminSyncSponsors,
   handleListSponsors,
@@ -301,14 +306,17 @@ export default {
           headers: {
             ...CORS,
             'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range, If-None-Match, X-PRTS-Host-Token, X-PRTS-Peer-Id',
-            'Access-Control-Expose-Headers': 'ETag, X-PRTS-Cache, X-PRTS-Asset-Origin, X-PRTS-Frame-Seq, X-PRTS-Room-Status, X-PRTS-Peer-Count',
+            'Access-Control-Allow-Headers': 'Content-Type, Content-Encoding, Authorization, Range, If-None-Match, X-PRTS-Host-Token, X-PRTS-Peer-Id, X-PRTS-Trace-Schema, X-PRTS-Trace-Count, X-PRTS-Catalog',
+            'Access-Control-Expose-Headers': 'ETag, X-PRTS-Cache, X-PRTS-Asset-Origin, X-PRTS-Frame-Seq, X-PRTS-Room-Status, X-PRTS-Peer-Count, X-PRTS-Trace-Key, X-PRTS-Trace-Count',
             'Access-Control-Max-Age': '86400',
           },
         });
       }
       if (method === 'POST' && (pathname === '/api/v1/meta/submit' || pathname === '/v1/meta/submit')) return await submitMeta(request, env, json);
       if (method === 'GET' && (pathname === '/api/v1/meta/summary' || pathname === '/v1/meta/summary')) return await summaryMeta(url, env, json);
+      if (method === 'POST' && (pathname === '/api/v1/ai-traces/submit' || pathname === '/v1/ai-traces/submit')) return await handleSubmitAiTraces(request, env);
+      if (method === 'GET' && (pathname === '/api/v1/ai-traces/list' || pathname === '/v1/ai-traces/list')) return await handleListAiTraces(request, url, env);
+      if (method === 'GET' && (pathname === '/api/v1/ai-traces/object' || pathname === '/v1/ai-traces/object')) return await handleGetAiTraceObject(request, url, env);
       if (method === 'GET' && (pathname === '/v1/sponsors' || pathname === '/api/v1/sponsors')) return await handleListSponsors(request, url, env, ctx);
       if (pathname.startsWith('/v1/companion/')) return await relayRequest(request, env);
       if ((method === 'GET' || method === 'HEAD') && pathname === '/health') {
