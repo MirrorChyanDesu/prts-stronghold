@@ -497,3 +497,85 @@ test('countCareerEntriesForSequence isolates seq1/seq0 and excludes training & s
   assert.equal(countCareerEntriesForSequence(entries, 'seq1'), 2);
   assert.equal(countCareerEntriesForSequence(entries, 'seq0'), 1);
 });
+
+test('extractCareerEntryFromRecord handles legacy pre-3.2 saved reports missing bondStackCurves/defeatedBossRounds/lineups/assistPairs', () => {
+  // Simulate a real legacy report-*.json persisted by an older client before bondStackCurves/defeatedBossRounds existed
+  const legacyReport = {
+    match: 42,
+    current: 14,
+    self: 2,
+    selfBySettlement: false,
+    selfManual: false,
+    mode: 'mode_multi_hard',
+    difficulty: '绝境模拟',
+    boss: 'boss_a',
+    hiddenBoss: '',
+    bossRounds: [14, 15],
+    bannedCovenants: [],
+    bannedOperators: [],
+    bannedCharIds: [],
+    names: { 1: '队友甲', 2: '博士', 3: '队友乙', 4: '队友丙' },
+    hp: { 1: 20, 2: 22, 3: 18, 4: 24 },
+    rounds: [
+      {
+        number: 8,
+        phase: 'self',
+        leaks: { 2: 0 },
+        selfLeaks: 0,
+        assists: { 2: 3 },
+        rows: [],
+      },
+      {
+        number: 14,
+        phase: 'boss',
+        bossEnded: true,
+        bossDamage: { 1: 120000, 2: 200000 },
+        bossPercent: { 1: 30, 2: 50 },
+        rows: [],
+      },
+    ],
+    preview: [],
+  } as unknown as ReportRecord['report'];
+
+  const rec: ReportRecord = {
+    key: 'saved:report-legacy-42',
+    storageId: 'report-legacy-42',
+    label: '历史对局 42',
+    seenAt: SEQ1_TS,
+    report: legacyReport,
+  };
+
+  const entry = extractCareerEntryFromRecord(rec);
+  assert.ok(entry, 'legacy saved report missing bondStackCurves must still extract cleanly');
+  assert.equal(entry.catalogVersion, 'seq1');
+  assert.equal(entry.difficulty, '绝境模拟');
+  assert.equal(entry.maxRound, 14);
+  assert.equal(entry.assistKills, 3);
+  assert.equal(entry.bossDamageShare, 50);
+  assert.equal(entry.teammates.length, 3);
+
+  // Also test ultra-sparse legacy report missing bossDamage/bossPercent/bossUplink and partial lineup arrays
+  const sparseLegacy = {
+    ...legacyReport,
+    lineups: {
+      2: {
+        skillId: 'chess_skill_w',
+        deployed: [{ charId: 'char_1035_wisdel', name: '维什戴尔', tier: 6, isGolden: true }],
+      },
+    },
+    rounds: [
+      { number: 9, phase: 'self', leaks: { 2: 0 }, selfLeaks: 0, rows: [] },
+      { number: 14, phase: 'boss', bossEnded: true, rows: [] },
+    ],
+  } as unknown as ReportRecord['report'];
+  const sparseEntry = extractCareerEntryFromRecord({
+    key: 'saved:report-legacy-sparse',
+    storageId: 'report-legacy-sparse',
+    label: '历史对局 43',
+    seenAt: SEQ1_TS,
+    report: sparseLegacy,
+  });
+  assert.ok(sparseEntry, 'sparse legacy report without bossDamage/bossPercent or lineup.equips must still extract cleanly');
+  assert.equal(sparseEntry.bossDamageShare, 0);
+  assert.equal(sparseEntry.maxRound, 14);
+});

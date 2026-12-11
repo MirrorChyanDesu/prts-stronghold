@@ -229,17 +229,17 @@ export function computeSeatCovenants(
   const byChess = new Map<string, string[]>();
   const byChar = new Map<string, string[]>();
   const byName = new Map<string, string[]>();
-  for (const s of lineup.squad) {
-    if (s.covenants.length > 0) {
+  for (const s of lineup.squad ?? []) {
+    if (Array.isArray(s.covenants) && s.covenants.length > 0) {
       const norm = normalizeOperatorName(s.name);
       if (s.chessId) byChess.set(s.chessId, s.covenants);
       if (s.charId) byChar.set(s.charId, s.covenants);
       if (norm) byName.set(norm, s.covenants);
     }
   }
-  if (deckPool) {
+  if (deckPool && Array.isArray(deckPool.operators)) {
     for (const op of deckPool.operators) {
-      if (op.covenants.length > 0) {
+      if (Array.isArray(op.covenants) && op.covenants.length > 0) {
         const norm = normalizeOperatorName(op.name);
         if (op.charId && !byChar.has(op.charId)) byChar.set(op.charId, op.covenants);
         if (norm && !byName.has(norm)) byName.set(norm, op.covenants);
@@ -264,7 +264,7 @@ export function computeSeatCovenants(
   const equipBondByTrap = new Map<string, string>();
   const equipBondByChess = new Map<string, string>();
   const equipBondByName = new Map<string, string>();
-  if (deckPool && deckPool.equips.length > 0) {
+  if (deckPool && Array.isArray(deckPool.equips) && deckPool.equips.length > 0) {
     for (const eq of deckPool.equips) {
       const cov = mapBondIdToCovenant(eq.giveBondId);
       if (!cov) continue;
@@ -283,15 +283,18 @@ export function computeSeatCovenants(
       ?? (held.name ? equipBondByName.get(held.name) : undefined)
       ?? '';
   };
+  const heldEquips = Array.isArray(lineup.equips) ? lineup.equips : [];
+  const deployedUnits = Array.isArray(lineup.deployed) ? lineup.deployed : [];
+  const benchUnits = Array.isArray(lineup.bench) ? lineup.bench : [];
   const equipBondByInstId = new Map<number, string>();
-  for (const held of lineup.equips) {
+  for (const held of heldEquips) {
     if (held.instId <= 0) continue;
     const cov = resolveEquipCovenant(held);
     if (cov && knownCovenant(cov)) equipBondByInstId.set(held.instId, cov);
   }
 
-  const hasExplicitEquipIds = lineup.deployed.some(u => u.equipIds !== undefined)
-    || lineup.bench.some(u => u.equipIds !== undefined);
+  const hasExplicitEquipIds = deployedUnits.some(u => u.equipIds !== undefined)
+    || benchUnits.some(u => u.equipIds !== undefined);
 
   // 3. 按唯一干员 dedupKey 合并自身原生盟约与穿戴转职装盟约集合
   const unitCovenantsByKey = new Map<string, Set<string>>();
@@ -307,7 +310,7 @@ export function computeSeatCovenants(
     return set;
   };
 
-  for (const unit of lineup.deployed) {
+  for (const unit of deployedUnits) {
     const set = ensureUnitSet(unit);
     if (!set) continue;
     for (const cov of resolveUnitNativeCovenants(unit)) {
@@ -322,7 +325,7 @@ export function computeSeatCovenants(
   }
 
   // 整备区仅允许【远见 / 奇迹 / 投资人】参与激活，且与在场同名干员按 dedupKey 去重
-  for (const unit of lineup.bench) {
+  for (const unit of benchUnits) {
     const benchCovs: string[] = [];
     for (const cov of resolveUnitNativeCovenants(unit)) {
       if (BENCH_ACTIVATABLE_COVENANTS.has(cov) && knownCovenant(cov)) {
@@ -351,8 +354,8 @@ export function computeSeatCovenants(
   }
 
   // 仅当历史旧战报缺失 equipIds 时，回退使用 lineup.equips 粗估
-  if (!hasExplicitEquipIds && lineup.equips.length > 0) {
-    for (const held of lineup.equips) {
+  if (!hasExplicitEquipIds && heldEquips.length > 0) {
+    for (const held of heldEquips) {
       const cov = resolveEquipCovenant(held);
       if (cov && knownCovenant(cov)) {
         counts.set(cov, (counts.get(cov) ?? 0) + 1);

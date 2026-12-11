@@ -17,18 +17,18 @@ import type { ReportRecord } from './battleReports';
 const digits = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 20 });
 const ratio = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const outcomeLabels = { clean: '全队无漏', assisting: '协防中', covered: '已兜住', partial: '部分兜住', breached: '全队均漏' };
-const hasCounts = (table: Record<number, number>) => Object.keys(table).length > 0;
+const hasCounts = (table: Record<number, number> | undefined | null) => Boolean(table && Object.keys(table).length > 0);
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 const exact = (value: number | undefined): LaneMetric => value === undefined ? undefined : { value };
 
 export function isCombatRound(row: BattleRound) {
-  return ['self', 'assist', 'boss', 'settle', 'end'].includes(row.phase) || row.selfLeaks !== null
-    || row.allPlayersLeaked || row.bossEnded || hasBossDamage(row) || row.waveConfirmed.length > 0
-    || row.assistPairs.length > 0 || row.unattributedAssists > 0 || row.uncoveredStatus === 'reported'
+  return ['self', 'assist', 'boss', 'settle', 'end'].includes(row.phase) || row.selfLeaks != null
+    || row.allPlayersLeaked || row.bossEnded || hasBossDamage(row) || (row.waveConfirmed?.length ?? 0) > 0
+    || (row.assistPairs?.length ?? 0) > 0 || (row.unattributedAssists ?? 0) > 0 || row.uncoveredStatus === 'reported'
     || ['reported', 'skipped'].includes(row.assistsStatus)
     || [row.leaks, row.leakMinimums, row.assists, row.uncoveredLeaks, row.hpCosts].some(hasCounts)
-    || row.rows.some(wave => (wave.leaked ?? 0) > 0 || wave.enemies.some(e => (e.leaked ?? 0) > 0)
-      || (!row.bossGroups && wave.seat !== null && (wave.leaked === 0 || wave.enemies.some(e => e.leaked === 0))));
+    || (row.rows ?? []).some(wave => (wave.leaked ?? 0) > 0 || (wave.enemies ?? []).some(e => (e.leaked ?? 0) > 0)
+      || (!row.bossGroups && wave.seat !== null && (wave.leaked === 0 || (wave.enemies ?? []).some(e => e.leaked === 0))));
 }
 
 export function exportCount(metric: LaneMetric) {

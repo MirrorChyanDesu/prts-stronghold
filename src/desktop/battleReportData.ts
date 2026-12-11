@@ -1339,8 +1339,9 @@ const V311_MARKER_SET = new Set(CHESS_CATALOG.v311SquadMarkers.map(([c, cid]) =>
 
 export function detectReportSeason(report: BattleReport, options?: ReadBattleReportOptions): DetectedReportSeason {
   if (report.catalogVersion === 'V3_1_1') return 'V3_1_1';
+  const lineups = report.lineups ?? {};
   for (const s of REPORT_SEATS) {
-    const squad = report.lineups[s]?.squad;
+    const squad = lineups[s]?.squad;
     if (!squad?.length) continue;
     for (const slot of squad) {
       if (V311_ONLY_CHARS.has(slot.charId)) return 'V3_1_1';
@@ -1353,15 +1354,15 @@ export function detectReportSeason(report: BattleReport, options?: ReadBattleRep
     }
   }
   for (const s of REPORT_SEATS) {
-    const lu = report.lineups[s];
+    const lu = lineups[s];
     if (!lu) continue;
-    for (const unit of [...lu.deployed, ...lu.bench]) {
+    for (const unit of [...(lu.deployed ?? []), ...(lu.bench ?? [])]) {
       if (unit.identifier === 310 || unit.identifier === 311 || /^piece_31[01]$/.test(unit.charId)) return 'V3_1_1';
       if (V311_ONLY_CHARS.has(unit.charId)) return 'V3_1_1';
     }
   }
-  for (const r of report.rounds) {
-    for (const h of r.bossOfficial) {
+  for (const r of report.rounds ?? []) {
+    for (const h of r.bossOfficial ?? []) {
       if (h.identifier === 310 || h.identifier === 311) return 'V3_1_1';
     }
   }
@@ -2178,15 +2179,15 @@ export function reportProgress(report: BattleReport | undefined, live: boolean) 
   return { number, label };
 }
 
-const hasValues = (values: Record<number, number>) => Object.keys(values).length > 0;
+const hasValues = (values: Record<number, number> | undefined | null) => Boolean(values && Object.keys(values).length > 0);
 const hasServerTotals = (row: BattleRound) => hasValues(row.bossDamage) || hasValues(row.bossPercent);
-const hasUplink = (row: BattleRound) => hasValues(row.bossUplink) || row.bossUplinkRows.length > 0;
+const hasUplink = (row: BattleRound) => hasValues(row.bossUplink) || (row.bossUplinkRows?.length ?? 0) > 0;
 
 export function hasBossDamage(row: BattleRound | undefined) {
   return !!row && (
     hasServerTotals(row)
     || hasUplink(row)
-    || row.bossOfficial.length > 0
+    || (row.bossOfficial?.length ?? 0) > 0
     || (row.bossDealtHp !== null && row.bossDealtHp !== undefined && row.bossDealtHp > 0)
   );
 }

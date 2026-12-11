@@ -244,7 +244,8 @@ export function isEligibleCareerReport(report: BattleReport | null, key?: string
   if (effectiveMode === 'mode_training_2' || effectiveMode === 'mode_solo_stage') return false;
   if (report.difficulty === '入门协议' || report.difficulty === '单人作战关卡') return false;
   if (!Array.isArray(report.rounds) || report.rounds.length === 0) return false;
-  return report.rounds.some(isCombatRound) || report.defeatedBossRounds.length > 0;
+  const defeatedCount = Array.isArray(report.defeatedBossRounds) ? report.defeatedBossRounds.length : 0;
+  return report.rounds.some(isCombatRound) || defeatedCount > 0;
 }
 
 function roundTo1(n: number): number {
@@ -272,11 +273,11 @@ export function resolveReportSelfSeat(report: BattleReport): ReportSeat | null {
 }
 
 function computeRoundSelfLeaks(row: BattleRound, report: BattleReport, selfSeat: ReportSeat | null): number | null {
-  if (row.selfLeaks !== null) return row.selfLeaks;
+  if (typeof row.selfLeaks === 'number' && Number.isFinite(row.selfLeaks)) return row.selfLeaks;
   if (selfSeat !== null) {
-    if (typeof row.leaks[selfSeat] === 'number') return row.leaks[selfSeat];
-    if (typeof row.leakMinimums[selfSeat] === 'number') return row.leakMinimums[selfSeat];
-    if (typeof row.uncoveredLeaks[selfSeat] === 'number') return row.uncoveredLeaks[selfSeat];
+    if (typeof row.leaks?.[selfSeat] === 'number') return row.leaks[selfSeat];
+    if (typeof row.leakMinimums?.[selfSeat] === 'number') return row.leakMinimums[selfSeat];
+    if (typeof row.uncoveredLeaks?.[selfSeat] === 'number') return row.uncoveredLeaks[selfSeat];
   }
   return null;
 }
@@ -301,19 +302,21 @@ export function extractActivatedBonds(report: BattleReport, selfSeat: ReportSeat
   };
 
   // 1. Live / final stack curves (highest accuracy for peakStacks)
+  const rawCurves = Array.isArray(report.bondStackCurves) ? report.bondStackCurves : [];
   const seatCurves = selfSeat !== null && report.seatBondStacks?.[selfSeat]?.length
     ? report.seatBondStacks[selfSeat]!
-    : report.bondStackCurves.filter(c => selfSeat === null || c.seat === selfSeat);
+    : rawCurves.filter(c => selfSeat === null || c.seat === selfSeat);
 
   for (const curve of seatCurves) {
-    const name = curve.name.trim() || mapBondIdToCovenant(curve.bondId);
-    const seriesMax = curve.series.reduce((m, pt) => Math.max(m, pt.total), 0);
-    const peakStacks = Math.max(0, curve.currentTotal, seriesMax);
+    const name = (curve.name ?? '').trim() || mapBondIdToCovenant(curve.bondId);
+    const series = Array.isArray(curve.series) ? curve.series : [];
+    const seriesMax = series.reduce((m, pt) => Math.max(m, pt.total), 0);
+    const peakStacks = Math.max(0, curve.currentTotal ?? 0, seriesMax);
     recordBond(name, peakStacks, 0, true);
   }
 
   // 2. Final lineup active covenants (captures operator-count active bonds even without stack curves)
-  if (selfSeat !== null && report.lineups[selfSeat]) {
+  if (selfSeat !== null && report.lineups?.[selfSeat]) {
     const visible = visibleSeatCovenants(report.lineups[selfSeat], report.deckPool, 26);
     for (const bond of visible.all) {
       recordBond(bond.name, bond.stacks, bond.opCount || bond.count, bond.active);
@@ -377,17 +380,17 @@ function computeSeatBossShare(report: BattleReport, seat: ReportSeat): number {
   );
   const shares: number[] = [];
   for (const row of bossRows) {
-    const elimRound = report.eliminated[seat];
+    const elimRound = report.eliminated?.[seat];
     if (elimRound !== undefined && elimRound < row.number) continue;
-    const rawPct = row.bossPercent[seat];
-    const dmg = row.bossDamage[seat];
+    const rawPct = row.bossPercent?.[seat];
+    const dmg = row.bossDamage?.[seat];
     const hasRoundBossActivity =
       rawPct !== undefined
       || dmg !== undefined
       || row.bossEnded
-      || row.bossOfficial.some(h => h.seat === seat)
-      || row.bossUplinkRows.some(h => h.seat === seat)
-      || row.bossUplink[seat] !== undefined;
+      || (Array.isArray(row.bossOfficial) && row.bossOfficial.some(h => h.seat === seat))
+      || (Array.isArray(row.bossUplinkRows) && row.bossUplinkRows.some(h => h.seat === seat))
+      || row.bossUplink?.[seat] !== undefined;
     if (!hasRoundBossActivity) continue;
 
     if (typeof rawPct === 'number' && Number.isFinite(rawPct) && (rawPct > 0 || !(dmg && dmg > 0 && row.bossHp))) {
@@ -449,7 +452,7 @@ function extractPeakUnits(
 
   for (const r of report.rounds) {
     const byOpOfficial = new Map<string, { charId: string; name: string; damage: number }>();
-    for (const h of r.bossOfficial) {
+    for (const h of r.bossOfficial ?? []) {
       if (selfSeat !== null && h.seat !== selfSeat) continue;
       const charId = (h.charId ?? '').trim();
       const name = normalizeOperatorName(h.operatorName) || (h.operatorName ?? '').trim();
@@ -464,7 +467,7 @@ function extractPeakUnits(
     }
 
     const byOpUplink = new Map<string, { charId: string; name: string; damage: number }>();
-    for (const h of r.bossUplinkRows) {
+    for (const h of r.bossUplinkRows ?? []) {
       if (selfSeat !== null && h.seat !== selfSeat) continue;
       const charId = (h.charId ?? '').trim();
       const name = normalizeOperatorName(h.operatorName) || (h.operatorName ?? '').trim();
@@ -480,13 +483,13 @@ function extractPeakUnits(
   }
 
   if (report.telemetry) {
-    for (const op of report.telemetry.operators) {
+    for (const op of report.telemetry.operators ?? []) {
       if (selfSeat !== null && op.seat !== null && op.seat !== selfSeat) continue;
       considerDamage(op.charId, op.name, op.totalDamage, report.telemetry.retainedRound ?? undefined);
     }
     for (const [rKey, snap] of Object.entries(report.telemetry.rounds ?? {})) {
       const rNo = Number(rKey);
-      for (const op of snap.operators) {
+      for (const op of snap?.operators ?? []) {
         if (selfSeat !== null && op.seat !== null && op.seat !== selfSeat) continue;
         considerDamage(op.charId, op.name, op.totalDamage, Number.isFinite(rNo) ? rNo : undefined);
       }
@@ -523,9 +526,9 @@ function extractPeakUnits(
   for (const peak of report.selfOperatorPeaks ?? []) {
     registerPanel(peak.charId, peak.name, peak.peakAtk, peak.peakAtkSpeed, peak.peakRound);
   }
-  if (selfSeat !== null && report.lineups[selfSeat]) {
+  if (selfSeat !== null && report.lineups?.[selfSeat]) {
     const lu = report.lineups[selfSeat];
-    for (const u of [...lu.deployed, ...lu.bench]) {
+    for (const u of [...(lu.deployed ?? []), ...(lu.bench ?? [])]) {
       registerPanel(
         u.charId,
         u.name,
@@ -586,19 +589,19 @@ function countPairAssistInRound(
   killerSeat: ReportSeat,
   ownerSeat: ReportSeat,
 ): number {
-  const fromPairs = row.assistPairs
+  const fromPairs = (row.assistPairs ?? [])
     .filter(p => p.killer === killerSeat && p.owner === ownerSeat)
     .reduce((sum, p) => sum + p.count, 0);
   if (fromPairs > 0) return fromPairs;
 
   const ops = row.assistKillsByOperator ?? [];
   const exactOpSum = ops
-    .filter(op => op.seat === killerSeat && op.victimSeats.length === 1 && op.victimSeats[0] === ownerSeat)
+    .filter(op => op.seat === killerSeat && Array.isArray(op.victimSeats) && op.victimSeats.length === 1 && op.victimSeats[0] === ownerSeat)
     .reduce((sum, op) => sum + op.kills, 0);
   if (exactOpSum > 0) return exactOpSum;
 
   const multiVictimOps = ops.filter(
-    op => op.seat === killerSeat && op.victimSeats.length > 1 && op.victimSeats.includes(ownerSeat),
+    op => op.seat === killerSeat && Array.isArray(op.victimSeats) && op.victimSeats.length > 1 && op.victimSeats.includes(ownerSeat),
   );
   if (multiVictimOps.length > 0) {
     return multiVictimOps.reduce(
@@ -617,8 +620,8 @@ function computeSelfAssists(
   let assistKills = 0;
   let assistEliteKills = 0;
   for (const row of report.rounds) {
-    const byOthers = row.assists[selfSeat] ?? 0;
-    const byPairs = row.assistPairs
+    const byOthers = row.assists?.[selfSeat] ?? 0;
+    const byPairs = (row.assistPairs ?? [])
       .filter(p => p.killer === selfSeat && p.owner !== selfSeat)
       .reduce((sum, p) => sum + p.count, 0);
     const byOps = (row.assistKillsByOperator ?? [])
@@ -629,7 +632,7 @@ function computeSelfAssists(
     const eliteByOps = (row.assistKillsByOperator ?? [])
       .filter(op => op.seat === selfSeat)
       .reduce((sum, op) => sum + op.eliteKills, 0);
-    const eliteByEnemies = row.assistEnemies
+    const eliteByEnemies = (row.assistEnemies ?? [])
       .filter(e => e.killer === selfSeat && e.owner !== selfSeat && ELITE_OR_BOSS_IDS.has(e.id))
       .reduce((sum, e) => sum + e.count, 0);
     assistEliteKills += Math.max(eliteByOps, eliteByEnemies);
@@ -648,17 +651,18 @@ export function extractCareerEntryFromRecord(
   const playType: CareerPlayType = isSoloMode(effectiveMode) ? 'solo' : 'ally';
   const difficulty = resolveOfficialDifficulty(effectiveMode, report.difficulty);
   const hasR15 = modeHasR15(effectiveMode);
-  const clearedR14 = report.defeatedBossRounds.includes(14);
-  const clearedR15 = hasR15 && report.defeatedBossRounds.includes(15);
+  const defeatedBossRounds = Array.isArray(report.defeatedBossRounds) ? report.defeatedBossRounds : [];
+  const clearedR14 = defeatedBossRounds.includes(14);
+  const clearedR15 = hasR15 && defeatedBossRounds.includes(15);
   const clearedFinal = effectiveMode === 'mode_single_funny'
-    ? report.defeatedBossRounds.includes(9)
+    ? defeatedBossRounds.includes(9)
     : hasR15
       ? clearedR15 || clearedR14
       : clearedR14;
 
   const roundNumbers = report.rounds.map(r => r.number).filter(n => Number.isFinite(n) && n >= 1);
   const maxCombatRound = report.rounds.filter(isCombatRound).reduce((m, r) => Math.max(m, r.number), 0);
-  const maxDefeated = report.defeatedBossRounds.reduce((m, r) => Math.max(m, r), 0);
+  const maxDefeated = defeatedBossRounds.reduce((m, r) => Math.max(m, r), 0);
   const maxRound = Math.max(
     maxCombatRound,
     maxDefeated,
@@ -667,10 +671,11 @@ export function extractCareerEntryFromRecord(
   );
 
   const selfSeat = resolveReportSelfSeat(report);
+  const eliminated = report.eliminated ?? {};
   let selfLeaks = 0;
   let hasObservedLeak = false;
   for (const r of report.rounds) {
-    if (selfSeat !== null && report.eliminated[selfSeat] !== undefined && r.number > report.eliminated[selfSeat]) {
+    if (selfSeat !== null && eliminated[selfSeat] !== undefined && r.number > eliminated[selfSeat]) {
       continue;
     }
     const leak = computeRoundSelfLeaks(r, report, selfSeat);
@@ -679,7 +684,7 @@ export function extractCareerEntryFromRecord(
       selfLeaks += leak;
     }
   }
-  const selfEliminated = selfSeat !== null && report.eliminated[selfSeat] !== undefined;
+  const selfEliminated = selfSeat !== null && eliminated[selfSeat] !== undefined;
   const zeroLeak = hasObservedLeak && selfLeaks === 0 && !selfEliminated;
 
   const endedAt = endedAtOverride !== undefined && Number.isFinite(endedAtOverride) && endedAtOverride > 0
@@ -701,7 +706,7 @@ export function extractCareerEntryFromRecord(
   if (playType === 'ally') {
     for (const seatNo of REPORT_SEATS) {
       if (selfSeat !== null && seatNo === selfSeat) continue;
-      const name = (report.names[seatNo] ?? '').trim();
+      const name = (report.names?.[seatNo] ?? '').trim();
       if (!name) continue;
       let helpedMeKills = 0;
       let iHelpedKills = 0;
@@ -711,7 +716,7 @@ export function extractCareerEntryFromRecord(
           iHelpedKills += countPairAssistInRound(r, selfSeat, seatNo);
         }
       }
-      const soloWaitSec = roundTo1(Math.max(0, report.prepPace?.seats[seatNo]?.soloWaitSec ?? 0));
+      const soloWaitSec = roundTo1(Math.max(0, report.prepPace?.seats?.[seatNo]?.soloWaitSec ?? 0));
       teammates.push({
         name,
         seat: seatNo,

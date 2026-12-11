@@ -182,6 +182,7 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
   const [entries, setEntries] = useState<CareerLedgerEntry[]>([]);
   const [loading, setLoading] = useState<boolean>(!disabled);
   const [backfillCount, setBackfillCount] = useState<number>(0);
+  const [loadEpoch, setLoadEpoch] = useState<number>(0);
 
   const entriesRef = useRef<CareerLedgerEntry[]>([]);
   entriesRef.current = entries;
@@ -193,6 +194,7 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
   const loadedKeysRef = useRef<Set<string>>(new Set());
   const initialBackfillDirRef = useRef<string | null>(null);
   const loadedOnceRef = useRef<boolean>(false);
+  const loadSeqRef = useRef<number>(0);
   const liveTimerRef = useRef<number | null>(null);
   const historyTimerRef = useRef<number | null>(null);
   const mountedRef = useRef<boolean>(true);
@@ -251,8 +253,12 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
     if (disabled || !recs.length) return 0;
     const extracted: CareerLedgerEntry[] = [];
     for (const rec of recs) {
-      const item = extractCareerEntryFromRecord(rec);
-      if (item) extracted.push(item);
+      try {
+        const item = extractCareerEntryFromRecord(rec);
+        if (item) extracted.push(item);
+      } catch {
+        // Isolate malformed legacy record so other matches still backfill cleanly
+      }
     }
     if (!extracted.length) return 0;
     const existingKeys = new Set(entriesRef.current.map(e => e.matchKey));
@@ -262,6 +268,7 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
   }, [disabled, persistIncoming]);
 
   const runLoad = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     if (disabled) {
       if (mountedRef.current) setLoading(false);
       return;
@@ -275,9 +282,13 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
     try {
       let loaded: CareerLedgerEntry[] = [];
       if (hasNativeCareer && storeApi?.loadCareerLedger) {
-        const res = await storeApi.loadCareerLedger();
-        const rawList = Array.isArray(res?.entries) ? res.entries : [];
-        loaded = rawList.map(sanitizeCareerEntry).filter((x): x is CareerLedgerEntry => x !== null);
+        try {
+          const res = await storeApi.loadCareerLedger();
+          const rawList = Array.isArray(res?.entries) ? res.entries : [];
+          loaded = rawList.map(sanitizeCareerEntry).filter((x): x is CareerLedgerEntry => x !== null);
+        } catch {
+          loaded = [];
+        }
       } else {
         const idbRows = await idbLoadAllEntries();
         const lsRows = loadLocalStorageFallback();
@@ -291,18 +302,25 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
         }
       }
 
+      if (seq !== loadSeqRef.current) return;
+
       loaded = mergeCareerLedgerEntries([], loaded);
       for (const item of loaded) {
         sentFingerprintsRef.current.set(item.matchKey, entryFingerprint(item));
         loadedKeysRef.current.add(item.matchKey);
       }
 
-      // Immediate backfill from already-loaded history records
+      // Immediate backfill from already-loaded history records (per-record try/catch isolation)
       const historyRecs = latestRecordsRef.current?.history ?? [];
       const backfillItems: CareerLedgerEntry[] = [];
       let newBackfill = 0;
       for (const rec of historyRecs) {
-        const extracted = extractCareerEntryFromRecord(rec);
+        let extracted: CareerLedgerEntry | null = null;
+        try {
+          extracted = extractCareerEntryFromRecord(rec);
+        } catch {
+          continue;
+        }
         if (!extracted) continue;
         const fp = entryFingerprint(extracted);
         if (sentFingerprintsRef.current.get(extracted.matchKey) === fp) continue;
@@ -327,6 +345,8 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
         loaded = merged;
       }
 
+      if (seq !== loadSeqRef.current) return;
+
       if (historyRecs.length > 0) {
         initialBackfillDirRef.current = dirKey;
       } else {
@@ -338,13 +358,15 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
         entriesRef.current = loaded;
         setEntries(loaded);
         setBackfillCount(newBackfill);
+        setLoadEpoch(n => n + 1);
       }
     } catch {
-      if (mountedRef.current) {
+      if (seq === loadSeqRef.current && mountedRef.current) {
         loadedOnceRef.current = true;
+        setLoadEpoch(n => n + 1);
       }
     } finally {
-      if (mountedRef.current) setLoading(false);
+      if (seq === loadSeqRef.current && mountedRef.current) setLoading(false);
     }
   }, [disabled, hasNativeCareer, storageDir, storeApi]);
 
@@ -352,7 +374,7 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
     void runLoad();
   }, [runLoad]);
 
-  // Auto-sync & late initial backfill whenever records.history updates
+  // Auto-sync & late initial backfill whenever records.history updates OR after runLoad completes
   useEffect(() => {
     if (disabled || !records?.history?.length) return;
     if (historyTimerRef.current !== null) {
@@ -366,7 +388,12 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
       const newlyBackfilled: CareerLedgerEntry[] = [];
       const updates: CareerLedgerEntry[] = [];
       for (const rec of currentHistory) {
-        const extracted = extractCareerEntryFromRecord(rec);
+        let extracted: CareerLedgerEntry | null = null;
+        try {
+          extracted = extractCareerEntryFromRecord(rec);
+        } catch {
+          continue;
+        }
         if (!extracted) continue;
         const fp = entryFingerprint(extracted);
         if (sentFingerprintsRef.current.get(extracted.matchKey) === fp) continue;
@@ -386,7 +413,7 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
         }
       }
     }, HISTORY_UPSERT_DEBOUNCE_MS);
-  }, [disabled, persistIncoming, records?.history, storageDir]);
+  }, [disabled, loadEpoch, persistIncoming, records?.history, storageDir]);
 
   // Throttled upsert for active live match (every 1.5s max so 4Hz updates never block render)
   useEffect(() => {
@@ -397,12 +424,16 @@ export function useCareerLedger(options?: UseCareerLedgerOptions): UseCareerLedg
       if (!loadedOnceRef.current) return;
       const liveRec = latestRecordsRef.current?.live;
       if (!liveRec) return;
-      const extracted = extractCareerEntryFromRecord(liveRec);
-      if (extracted) {
-        void persistIncoming([extracted]);
+      try {
+        const extracted = extractCareerEntryFromRecord(liveRec);
+        if (extracted) {
+          void persistIncoming([extracted]);
+        }
+      } catch {
+        // Ignore malformed live snapshot
       }
     }, LIVE_UPSERT_THROTTLE_MS);
-  }, [disabled, persistIncoming, records?.live]);
+  }, [disabled, loadEpoch, persistIncoming, records?.live]);
 
   const clearLedger = useCallback(async () => {
     sentFingerprintsRef.current.clear();

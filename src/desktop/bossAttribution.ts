@@ -424,12 +424,12 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
   const solo = input.solo ?? isSoloMode(report?.mode);
   const selfSeat = input.selfSeat !== undefined ? input.selfSeat : (report?.self ?? null);
   const roundNo = input.roundNo ?? input.round?.number ?? (report?.current && report.current > 0 ? report.current : null);
-  const round = input.round ?? (roundNo !== null ? report?.rounds.find(r => r.number === roundNo) : undefined);
+  const round = input.round ?? (roundNo !== null ? report?.rounds?.find(r => r.number === roundNo) : undefined);
   const seatIds = solo ? ([1] as const) : REPORT_SEATS;
 
   const roundTele = input.roundTele !== undefined
     ? input.roundTele
-    : (roundNo !== null ? report?.telemetry?.rounds[roundNo] : undefined)
+    : (roundNo !== null ? report?.telemetry?.rounds?.[roundNo] : undefined)
       ?? (report?.telemetry
           && roundNo !== null
           && ((report.telemetry.retainedRound ?? report.current) === roundNo)
@@ -443,13 +443,13 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
 
   const hasProtocolBreakdown = Boolean(
     round && (
-      round.bossUplinkRows.length > 0
-      || round.bossOfficial.length > 0
-      || Object.keys(round.bossUplink).length > 0
+      (round.bossUplinkRows?.length ?? 0) > 0
+      || (round.bossOfficial?.length ?? 0) > 0
+      || Object.keys(round.bossUplink ?? {}).length > 0
     ),
   );
   const teleFallbackRows: BattleRound['bossUplinkRows'] = !hasProtocolBreakdown && roundTele
-    ? roundTele.operators
+    ? (roundTele.operators ?? [])
         .filter(op => op.totalDamage > 0)
         .map((op, idx) => ({
           seat: op.seat ?? selfSeat ?? 1,
@@ -474,25 +474,25 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
   const clearedEnemies = round?.bossClearedEnemies ?? null;
 
   const defeated = Boolean(
-    (report && roundNo !== null && report.defeatedBossRounds.includes(roundNo))
+    (report && roundNo !== null && Array.isArray(report.defeatedBossRounds) && report.defeatedBossRounds.includes(roundNo))
     || liveHpRaw === 0,
   );
   const hasServerTotals = Boolean(
     round && (
       round.bossStatus === 'settlement'
-      || Object.values(round.bossDamage).some(v => v > 0)
+      || Object.values(round.bossDamage ?? {}).some(v => v > 0)
     ),
   );
 
   const elimRoundFor = (seat: number): number | undefined => {
-    const elim = report?.eliminated[seat];
+    const elim = report?.eliminated?.[seat];
     return elim !== undefined && roundNo !== null && roundNo > elim ? elim : undefined;
   };
 
   const initialMaxHp = (round?.bossHp && round.bossHp > 0 ? round.bossHp : null)
     ?? (teleBossPool && teleBossPool.maxHp > 0 ? teleBossPool.maxHp : null)
-    ?? (roundNo !== null && (report?.telemetry?.rounds[roundNo]?.enemyPool?.boss?.maxHp ?? 0) > 0
-      ? report!.telemetry!.rounds[roundNo]!.enemyPool!.boss!.maxHp
+    ?? (roundNo !== null && (report?.telemetry?.rounds?.[roundNo]?.enemyPool?.boss?.maxHp ?? 0) > 0
+      ? report!.telemetry!.rounds![roundNo]!.enemyPool!.boss!.maxHp
       : null)
     ?? ((report?.telemetry?.enemyPool?.boss?.maxHp ?? 0) > 0
       ? report!.telemetry!.enemyPool!.boss!.maxHp
@@ -501,7 +501,7 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
   const opRowsRaw = (round || teleFallbackRows.length > 0)
     ? mergeProtocolBossOperatorRows({
         officialHits: round?.bossOfficial ?? [],
-        uplinkHits: (round?.bossUplinkRows.length ? round.bossUplinkRows : teleFallbackRows),
+        uplinkHits: ((round?.bossUplinkRows?.length ?? 0) > 0 ? round!.bossUplinkRows : teleFallbackRows),
         bossHp: initialMaxHp,
         normalizeName: input.normalizeOpName ?? (raw => normalizeOperatorName(raw) || raw),
         resolveOwner: input.resolveOwner ?? (() => undefined),
@@ -529,7 +529,7 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
 
   for (const s of seatIds) {
     const elimRound = elimRoundFor(s);
-    const rawServerDmg = round?.bossDamage[s];
+    const rawServerDmg = round?.bossDamage?.[s];
     const seatUplinkRows = (round?.bossUplinkRows ?? []).filter(h => h.seat === s && h.damage > 0);
     const officialSum = (round?.bossOfficial ?? [])
       .filter(h => h.seat === s && h.damage > 0)
@@ -539,8 +539,8 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
     const envUplinkSum = seatUplinkRows
       .filter(h => h.identifier < 0 || h.charId === '__env__')
       .reduce((acc, h) => acc + h.damage, 0);
-    const hasLocalUplink = (round?.bossUplink[s] !== undefined) || uplinkRowsSum > 0;
-    const uplinkSum = Math.max(round?.bossUplink[s] ?? 0, uplinkRowsSum);
+    const hasLocalUplink = (round?.bossUplink?.[s] !== undefined) || uplinkRowsSum > 0;
+    const uplinkSum = Math.max(round?.bossUplink?.[s] ?? 0, uplinkRowsSum);
     if (s === selfSeat && uplinkSum > 0) selfUplinkTotal = uplinkSum;
     const allowTeleTeamAsSelf = Boolean(
       roundTele && (
@@ -555,8 +555,8 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
     );
     const teleSelfDmg = !hasProtocolBreakdown
       && allowTeleTeamAsSelf
-      && round?.bossDamage[s] === undefined
-      && round?.bossUplink[s] === undefined
+      && round?.bossDamage?.[s] === undefined
+      && round?.bossUplink?.[s] === undefined
       && roundTele
       && roundTele.teamTotalDamage > 0
       && s === (selfSeat ?? 1)
@@ -564,7 +564,7 @@ export function computeBossAttribution(input: BossAttributionInput): BossAttribu
       : 0;
     const seatMergedOpSum = (mergedOpSumBySeat[s] ?? 0) + (hasPositiveUplink ? envUplinkSum : 0);
     const observedBest = Math.max(officialSum, uplinkSum, seatMergedOpSum, teleSelfDmg);
-    const rawPct = round?.bossPercent[s];
+    const rawPct = round?.bossPercent?.[s];
     prelimBySeat.set(s, {
       seat: s,
       elimRound,
@@ -1450,9 +1450,11 @@ export function computeTelemetryAllocatedRows(params: {
 }): BossAllocatedOpRow[] {
   const { report, selectedRound, seatFilter, shareDenom, resolveOwner } = params;
   if (!report || isSoloMode(report.mode)) return [];
+  const rounds = Array.isArray(report.rounds) ? report.rounds : [];
+  const bossRounds = Array.isArray(report.bossRounds) ? report.bossRounds : [];
   const targetRounds = selectedRound === 'live'
-    ? report.rounds.filter(r => report.bossRounds.includes(r.number) || hasBossDamage(r))
-    : report.rounds.filter(r => r.number === selectedRound);
+    ? rounds.filter(r => bossRounds.includes(r.number) || hasBossDamage(r))
+    : rounds.filter(r => r.number === selectedRound);
   if (!targetRounds.length) return [];
 
   const bySeat = new Map<number, {

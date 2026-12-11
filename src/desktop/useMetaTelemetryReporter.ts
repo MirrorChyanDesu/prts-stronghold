@@ -39,6 +39,22 @@ function computeStartupBackfillDelayMs(): number {
   return META_BACKFILL_INITIAL_DELAY_MIN_MS + Math.floor(Math.random() * META_BACKFILL_INITIAL_DELAY_JITTER_MS);
 }
 
+export function needsDesktopTelemetryDispatch(params: {
+  key: string;
+  prepTraceLength: number;
+  metaSubmitted: boolean;
+  metaInFlight: boolean;
+  aiTraceEnabled: boolean;
+  aiTraceAttempted: boolean;
+}): { needsMeta: boolean; needsAiTrace: boolean } {
+  const needsMeta = Boolean(params.key) && !params.metaSubmitted && !params.metaInFlight;
+  const needsAiTrace = Boolean(params.key)
+    && params.aiTraceEnabled
+    && params.prepTraceLength >= 3
+    && !params.aiTraceAttempted;
+  return { needsMeta, needsAiTrace };
+}
+
 export function useMetaTelemetryReporter({
   records,
   disabled = false,
@@ -94,7 +110,15 @@ export function useMetaTelemetryReporter({
     if (!liveKey) return;
     liveSeenThisSessionRef.current.add(liveKey);
 
-    if (hasMetaMatchSubmitted(liveKey) || inFlightKeysRef.current.has(liveKey)) return;
+    const { needsMeta, needsAiTrace } = needsDesktopTelemetryDispatch({
+      key: liveKey,
+      prepTraceLength: records.live.report.prepTrace?.length ?? 0,
+      metaSubmitted: hasMetaMatchSubmitted(liveKey),
+      metaInFlight: inFlightKeysRef.current.has(liveKey),
+      aiTraceEnabled: isAiTraceEnabled(),
+      aiTraceAttempted: aiTraceAttemptedKeysRef.current.has(liveKey),
+    });
+    if (!needsMeta && !needsAiTrace) return;
     if (!isReportTerminalForMeta(records.live.report)) return;
 
     if (terminalTimerRef.current?.key === liveKey) return;
@@ -119,7 +143,15 @@ export function useMetaTelemetryReporter({
       if (item.key.startsWith('demo:')) continue;
       const key = recordStorageId(item);
       if (!key || !liveSeenThisSessionRef.current.has(key)) continue;
-      if (hasMetaMatchSubmitted(key) || inFlightKeysRef.current.has(key)) continue;
+      const { needsMeta, needsAiTrace } = needsDesktopTelemetryDispatch({
+        key,
+        prepTraceLength: item.report.prepTrace?.length ?? 0,
+        metaSubmitted: hasMetaMatchSubmitted(key),
+        metaInFlight: inFlightKeysRef.current.has(key),
+        aiTraceEnabled: isAiTraceEnabled(),
+        aiTraceAttempted: aiTraceAttemptedKeysRef.current.has(key),
+      });
+      if (!needsMeta && !needsAiTrace) continue;
       if (terminalTimerRef.current?.key === key) {
         window.clearTimeout(terminalTimerRef.current.timer);
         terminalTimerRef.current = null;

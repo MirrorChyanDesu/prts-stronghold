@@ -27,14 +27,17 @@ export interface ReportStorageController {
 
 function isPersistable(entry: ReportRecord | undefined): entry is ReportRecord {
   if (!entry || entry.key.startsWith('demo:')) return false;
-  return entry.report.rounds.length > 0 || (entry.report.telemetry?.operators.length ?? 0) > 0;
+  return (entry.report?.rounds?.length ?? 0) > 0 || (entry.report?.telemetry?.operators?.length ?? 0) > 0;
 }
 
 function fingerprintRecord(entry: ReportRecord): string {
-  const rounds = entry.report.rounds;
+  const rounds = Array.isArray(entry.report?.rounds) ? entry.report.rounds : [];
   const lastRound = rounds[rounds.length - 1];
-  const bossKeys = rounds.reduce((acc, r) => acc + Object.keys(r.bossDamage).length + r.bossOfficial.length + r.bossUplinkRows.length, 0);
-  const bossOpSig = rounds.map(r => r.bossOfficial.map(h => h.operatorName ?? '').join(',')).join(';');
+  const bossKeys = rounds.reduce(
+    (acc, r) => acc + Object.keys(r.bossDamage ?? {}).length + (r.bossOfficial?.length ?? 0) + (r.bossUplinkRows?.length ?? 0),
+    0,
+  );
+  const bossOpSig = rounds.map(r => (r.bossOfficial ?? []).map(h => h.operatorName ?? '').join(',')).join(';');
   const manualNames = entry.manualNames ? JSON.stringify(entry.manualNames) : '';
   return [
     recordStorageId(entry),
@@ -48,9 +51,9 @@ function fingerprintRecord(entry: ReportRecord): string {
     lastRound?.selfLeaks ?? '',
     bossKeys,
     bossOpSig,
-    Object.keys(entry.report.eliminated).length,
-    entry.report.telemetry?.operators.length ?? 0,
-    entry.report.telemetry?.operators.reduce((sum, op) => sum + op.totalDamage, 0) ?? 0,
+    Object.keys(entry.report?.eliminated ?? {}).length,
+    entry.report.telemetry?.operators?.length ?? 0,
+    entry.report.telemetry?.operators?.reduce((sum, op) => sum + (op.totalDamage ?? 0), 0) ?? 0,
     manualNames,
     entry.manualSelfSeat ?? '',
   ].join('|');

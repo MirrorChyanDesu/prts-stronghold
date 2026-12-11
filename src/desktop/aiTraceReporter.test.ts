@@ -7,6 +7,7 @@ import { PlazaApiError, submitAnonymousAiTraces } from '../shared/plazaApi';
 import { readBattleReport, type PrepTraceFrame } from './battleReportData';
 import { updateLiveReport, type ReportRecord } from './battleReports';
 import { setMetaTelemetryEnabled } from './metaTelemetryReporter';
+import { needsDesktopTelemetryDispatch } from './useMetaTelemetryReporter';
 import {
   AI_TRACE_BATCH_MAX_BYTES,
   AI_TRACE_BATCH_MAX_ITEMS,
@@ -516,4 +517,197 @@ test('privacy description copy stays player-friendly with zero internal jargon o
   assert.match(TELEMETRY_PRIVACY_DESCRIPTION, /绝不含玩家昵称/);
   assert.match(TELEMETRY_PRIVACY_DESCRIPTION, /随时可一键关闭/);
   assert.doesNotMatch(TELEMETRY_PRIVACY_DESCRIPTION, /R2|D1|KV|NDJSON|gzip|Worker|3\.1\.2|3\.2\.5/i);
+});
+
+test('buildDesktopRounds exports rounds[r].boards (<=40/seat, <=16 equips, <=48 chars) and clamps bonds stacks/count to [0, 9999]', async () => {
+  const origLS = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', { value: makeMemoryLocalStorage(), configurable: true });
+  try {
+    const entry = makeDesktopRecord({ key: 'run1:boards-bonds' });
+    const longCharId = `char_${'x'.repeat(60)}`;
+    const longBondId = `bond_${'b'.repeat(60)}`;
+    const manyUnits = Array.from({ length: 45 }, (_, idx) => ({
+      name: `干员${idx}`,
+      charId: idx === 0 ? longCharId : `char_unit_${idx}`,
+      tier: 6,
+      isGolden: idx % 2 === 0,
+      position: idx === 1 ? undefined : 65536 + idx,
+      posMeta: idx === 1 ? undefined : ([idx % 4, 1] as [number, number]),
+      equipNames: idx === 0
+        ? Array.from({ length: 20 }, (_, e) => `  装备_${e}_${'z'.repeat(55)}  `)
+        : ['精锐徽章', ''],
+    }));
+    entry.report.roundLineups = {
+      14: {
+        1: {
+          shopLevel: 6,
+          deployed: manyUnits,
+          bench: ['后备干员'],
+          activeBonds: [
+            { bondId: longBondId, name: '高叠层盟约', count: 12000, stacks: 1500, active: true },
+            { bondId: 'bond_overcap', name: '爽局破万', count: -3, stacks: 12500, active: true },
+          ],
+        },
+        2: {
+          shopLevel: 6,
+          deployed: [
+            {
+              name: '玛恩纳',
+              charId: 'char_4064_mlynar',
+              tier: 6,
+              isGolden: false,
+              position: 131075,
+              posMeta: [2, 0],
+              equipNames: ['重铸之刃'],
+            },
+          ],
+          bench: [],
+          activeBonds: [{ bondId: 'bond_kazimierz', name: '卡西米尔', count: 4, stacks: 18, active: true }],
+        },
+      },
+    };
+
+    const rec = await buildAiTraceFromDesktopRecord(entry, { ignoreDedupe: true });
+    assert.ok(rec);
+    const r14 = rec.rounds.find(r => r.r === 14);
+    assert.ok(r14?.boards);
+    assert.deepEqual(Object.keys(r14.boards).sort(), ['1', '2']);
+    assert.equal(r14.boards['1'].length, 40);
+    assert.equal(r14.boards['1'][0][0], longCharId.slice(0, 48));
+    assert.equal(r14.boards['1'][0][1], 65536);
+    assert.equal(r14.boards['1'][0][2], 0);
+    assert.equal(r14.boards['1'][0][3], 1);
+    assert.equal(r14.boards['1'][0][4].length, 16);
+    assert.equal(String(r14.boards['1'][0][4][0]).length, 48);
+    // Unit with undefined position/posMeta falls back to [-1, 0, 0] and filters empty equip string
+    assert.deepEqual(r14.boards['1'][1], ['char_unit_1', -1, 0, 0, ['精锐徽章']]);
+    assert.deepEqual(r14.boards['2'], [['char_4064_mlynar', 131075, 2, 0, ['重铸之刃']]]);
+
+    assert.ok(r14.bonds);
+    assert.deepEqual(r14.bonds['1'], [
+      [longBondId.slice(0, 48), 1500, 9999],
+      ['bond_overcap', 9999, 0],
+    ]);
+    assert.deepEqual(r14.bonds['2'], [['bond_kazimierz', 18, 4]]);
+    assertZeroPii(rec, ['SecretDoc', 'TeammateAlpha']);
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', { value: origLS, configurable: true });
+  }
+});
+
+test('buildAiTraceFromMobileCapture extracts boards and bonds from round_lineups and terminal lineups fallback', async () => {
+  const origLS = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', { value: makeMemoryLocalStorage(), configurable: true });
+  try {
+    const cap: MobileCaptureState = {
+      running: true,
+      status: 'running',
+      message: 'ok',
+      packets: 100,
+      messages: 50,
+      matchSerial: 12,
+      round: 14,
+      phase: 'end',
+      selfSeat: 2,
+      selfHp: 21,
+      bossHp: 0,
+      bossTotalDamage: 320000,
+      bansConfirmed: true,
+      banned_bonds: ['bond_laterano'],
+      bannedCovenants: ['拉特兰'],
+      mode_id: 'mode_multi_abyss',
+      stage_id: 'act3autochess_m07',
+      boss_id: 'boss_beta',
+      hidden_boss_id: '',
+      defeatedBossRounds: [14],
+      round_lineups: {
+        '10': {
+          '2': {
+            shop_level: 5,
+            deployed: [
+              { char_id: 'char_1035_wisdel', position: 65540, pos_meta: [1, 0], equip_names: ['冲击装填'] },
+            ],
+            active_bonds: [{ bond_id: 'bond_sarkaz', stacks: 1200, count: 6, active: true }],
+          },
+        },
+      },
+      lineups: {
+        '2': {
+          skill_id: 'chess_skill_kal',
+          deployed: [
+            { char_id: 'char_003_kalts', position: 131076, pos_meta: [3, 1], equip_ids: [4012, 4019] },
+          ],
+          active_bonds: [{ bond_id: 'bond_rhodes', stacks: 15000, count: -1, active: true }],
+        },
+      },
+      seats: [{ seat: 2, name: '机密手机昵称', hp: 21, isSelf: true, leaked: 0, assisted: 1, covered: 0, escaped: 0, shopLevel: 6 }],
+      rounds: [{ round: 14, totalLeaks: 0, totalAssisted: 1, totalEscaped: 0, seats: [{ seat: 2, leaked: 0, assisted: 1, covered: 0, escaped: 0 }], enemies: [] }],
+      forecastRound: 14,
+      forecastEnemies: [],
+      forecastText: '',
+      leak: { round: 14, totalLeaks: 0, assistKills: 1, uncoveredLeaks: 0, summary: '', enemies: [] },
+      updatedAt: 1765001234567,
+    };
+    const bridge = parseMobilePrepTraceBridgeJson(JSON.stringify({
+      matchSerial: 12,
+      prep_trace: makePrepFrames(5, 1),
+    }));
+    const rec = await buildAiTraceFromMobileCapture(cap, 1765001200000, bridge, { ignoreDedupe: true });
+    assert.ok(rec);
+    const r10 = rec.rounds.find(r => r.r === 10);
+    assert.deepEqual(r10?.boards, { '2': [['char_1035_wisdel', 65540, 1, 0, ['冲击装填']]] });
+    assert.deepEqual(r10?.bonds, { '2': [['bond_sarkaz', 1200, 6]] });
+    const r14 = rec.rounds.find(r => r.r === 14);
+    assert.deepEqual(r14?.boards, { '2': [['char_003_kalts', 131076, 3, 1, [4012, 4019]]] });
+    assert.deepEqual(r14?.bonds, { '2': [['bond_rhodes', 9999, 0]] });
+    assertZeroPii(rec, ['机密手机昵称']);
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', { value: origLS, configurable: true });
+  }
+});
+
+test('needsDesktopTelemetryDispatch allows aiTrace independently even when /meta was already submitted', () => {
+  // Meta already sent on R14 settlement before prepTrace arrived -> later snapshot with prepTrace must still dispatch aiTrace
+  const res1 = needsDesktopTelemetryDispatch({
+    key: 'report-1',
+    prepTraceLength: 18,
+    metaSubmitted: true,
+    metaInFlight: false,
+    aiTraceEnabled: true,
+    aiTraceAttempted: false,
+  });
+  assert.deepEqual(res1, { needsMeta: false, needsAiTrace: true });
+
+  // Meta still in flight when prepTrace arrives -> aiTrace still eligible
+  const res2 = needsDesktopTelemetryDispatch({
+    key: 'report-1',
+    prepTraceLength: 3,
+    metaSubmitted: false,
+    metaInFlight: true,
+    aiTraceEnabled: true,
+    aiTraceAttempted: false,
+  });
+  assert.deepEqual(res2, { needsMeta: false, needsAiTrace: true });
+
+  // Both already handled -> skip
+  const res3 = needsDesktopTelemetryDispatch({
+    key: 'report-1',
+    prepTraceLength: 18,
+    metaSubmitted: true,
+    metaInFlight: false,
+    aiTraceEnabled: true,
+    aiTraceAttempted: true,
+  });
+  assert.deepEqual(res3, { needsMeta: false, needsAiTrace: false });
+
+  // prepTrace < 3 frames and meta already submitted -> skip
+  const res4 = needsDesktopTelemetryDispatch({
+    key: 'report-1',
+    prepTraceLength: 2,
+    metaSubmitted: true,
+    metaInFlight: false,
+    aiTraceEnabled: true,
+    aiTraceAttempted: false,
+  });
+  assert.deepEqual(res4, { needsMeta: false, needsAiTrace: false });
 });
