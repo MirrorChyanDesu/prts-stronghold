@@ -23,6 +23,12 @@ jobs:
           - os: win
             arch: ''
             filename: 'PRTS-Stronghold-Lite-*-Win64.exe'
+          - os: android
+            arch: arm64
+            filename: 'PRTS-Stronghold-[0-9]*-Android.apk'
+          - os: android
+            arch: ''
+            filename: 'PRTS-Stronghold-Lite-*-Android.apk'
 
     steps:
       - uses: MirrorChyan/uploading-action@v1
